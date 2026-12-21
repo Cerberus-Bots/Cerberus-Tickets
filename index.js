@@ -7,6 +7,8 @@ const {
 } = require('discord.js');
 const {Store,keyedQueue,transcriptText,snowflake} = require('./state');
 const path = require('node:path');
+const {showQueue}=require('./ticket-queue');
+const {version}=require('./package.json');
 const {config:dashboardConfig,createDashboard}=require('./dashboard');
 const P = PermissionsBitField.Flags;
 const opts = {allowedMentions:{parse:[]}};
@@ -14,6 +16,8 @@ const privateReply = {...opts,flags:MessageFlags.Ephemeral};
 const fail = content => ({content,...opts});
 const types = {support:'General support',report:'Report an issue',appeal:'Moderation appeal',billing:'Billing or account support'};
 const theme = 0x7b5cfa;
+const priorities = Object.freeze({low:'Low',normal:'Normal',high:'High',urgent:'Urgent'});
+const priorityOf = t => Object.hasOwn(priorities,t.priority)?t.priority:'normal';
 const controls = new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId('ct:claim').setLabel('Claim').setStyle(ButtonStyle.Primary),
   new ButtonBuilder().setCustomId('ct:release').setLabel('Release').setStyle(ButtonStyle.Secondary),
@@ -29,10 +33,16 @@ const cmd = new SlashCommandBuilder().setName('ticket').setDescription('Cerberus
     .addChannelOption(o=>o.setName('channel').setDescription('Where to post the support panel').addChannelTypes(ChannelType.GuildText).setRequired(true))
     .addChannelOption(o=>o.setName('category').setDescription('Where to group private tickets').addChannelTypes(ChannelType.GuildCategory))
     .addChannelOption(o=>o.setName('logs').setDescription('Private staff-only text channel for transcripts').addChannelTypes(ChannelType.GuildText)))
+  .addSubcommand(s=>s.setName('queue').setDescription('Summarize open tickets you can see (staff)'))
   .addSubcommand(s=>s.setName('dashboard').setDescription('Pair with the private staff dashboard (Administrator only)'))
-  .addSubcommand(s=>s.setName('status').setDescription('Show the current ticket number, owner and claim'))
+  .addSubcommand(s=>s.setName('status').setDescription('Show the current ticket number, owner, claim and priority'))
   .addSubcommand(s=>s.setName('claim').setDescription('Assign this ticket to yourself (staff)'))
   .addSubcommand(s=>s.setName('release').setDescription('Unassign a claim (claimant or admin)'))
+  .addSubcommand(s=>s.setName('priority').setDescription('Set this ticket’s priority (staff)')
+    .addStringOption(o=>o.setName('level').setDescription('Priority level').setRequired(true)
+      .addChoices(...Object.entries(priorities).map(([value,name])=>({value,name})))))
+  .addSubcommand(s=>s.setName('transfer').setDescription('Hand this ticket to another staff member (claimant or admin)')
+    .addUserOption(o=>o.setName('member').setDescription('New staff claimant').setRequired(true)))
   .addSubcommand(s=>s.setName('add').setDescription('Add someone to this ticket (staff)')
     .addUserOption(o=>o.setName('member').setDescription('Member to invite').setRequired(true)))
   .addSubcommand(s=>s.setName('remove').setDescription('Remove a guest from this ticket (staff)')
@@ -114,7 +124,7 @@ async function open(i,store,kind,panelId,cooldowns) {
   const parent = conf.category ? await fetchChannel(i.guild,conf.category) : null;
   if (conf.category && parent?.type !== ChannelType.GuildCategory) return failure('The configured ticket category was removed. Ask an administrator to run /ticket setup.');
   const number=conf.next;
-  const ticket={number,owner,kind,staff:conf.staff,log:conf.log,claim:null,guests:[],guild:i.guildId,createdAt:Date.now()};
+  const ticket={number,owner,kind,staff:conf.staff,log:conf.log,priority:'normal',claim:null,guests:[],guild:i.guildId,createdAt:Date.now()};
   const channel=await i.guild.channels.create({
     name:'ticket-'+String(number).padStart(4,'0'),
     type:ChannelType.GuildText,topic:tag(ticket),parent:parent?.id,
@@ -183,7 +193,7 @@ async function action(i,store,key,confirmations,nonce) {
   const staff=isStaff(i,t);
   const owner=i.user.id===t.owner;
   if (key==='status' && (owner||staff||t.guests.includes(i.user.id))) {
-    return i.editReply(fail('Ticket #'+t.number+' · '+types[t.kind]+' · Owner <@'+t.owner+'> · '+(t.claim?'Claimed by <@'+t.claim+'>':'Unclaimed')+'.'));
+    return i.editReply(fail('Ticket #'+t.number+' · '+types[t.kind]+' · Priority: '+priorities[priorityOf(t)]+' · Owner <@'+t.owner+'> · '+(t.claim?'Claimed by <@'+t.claim+'>':'Unclaimed')+'.'));
   }
   if (key==='close') {
     if (!staff && !owner) return failure('Only the ticket owner or staff can request closure.');
@@ -214,6 +224,32 @@ async function action(i,store,key,confirmations,nonce) {
     store.change(d=>{d.tickets[channel.id].claim=null;});
     await channel.send(fail('This ticket is now unclaimed.')).catch(()=>{});
     return i.editReply(fail('Claim released.'));
+  }
+  if (key==='priority') {
+    const level=i.options.getString('level',true);
+    if (!Object.hasOwn(priorities,level)) return failure('Choose Low, Normal, High or Urgent.');
+    if (level===priorityOf(t)) return i.editReply(fail('Priority is already '+priorities[level]+'.'));
+    store.change(d=>{d.tickets[channel.id].priority=level;});
+    await channel.send(fail('Ticket priority is now **'+priorities[level]+'**.')).catch(()=>{});
+    return i.editReply(fail('Priority updated to '+priorities[level]+'.'));
+  }
+  if (key==='transfer') {
+    if (!t.claim) return failure('This ticket has not been claimed. Ask a staff member to claim it first.');
+    if (t.claim!==i.user.id && !isAdmin(i)) return failure('Only the current claimant or a server administrator can transfer this ticket.');
+    const user=i.options.getUser('member',true);
+    if (user.bot || user.system) return failure('Choose a human support staff member.');
+    if (user.id===t.claim) return failure('That member already has the claim.');
+    // Force a server-scoped member fetch and refresh roles before testing staff permissions.
+    await i.guild.roles.fetch();
+    const member=await i.guild.members.fetch({user:user.id,force:true,cache:false})
+      .catch(e=>{if(e.code===10007)return null;throw e;});
+    if (!member || member.user.bot || member.user.system ||
+        (!member.permissions.has(P.Administrator) && !member.roles.cache.has(t.staff))) {
+      return failure('Choose a human member with this ticket’s support role or Administrator access in this server.');
+    }
+    store.change(d=>{d.tickets[channel.id].claim=user.id;});
+    await channel.send(fail('Ticket handed off to <@'+user.id+'>.')).catch(()=>{});
+    return i.editReply(fail('Ticket handed off to <@'+user.id+'>. The opener has not changed.'));
   }
   if (key==='add'||key==='remove') {
     const u=i.options.getUser('member',true);
@@ -300,7 +336,7 @@ function main() {
         dashboard.server.on('error',e=>console.error('[Cerberus Tickets] Dashboard listener error:',e.code||e.name));
         dashboard.start();
       }
-      console.log('[Cerberus Tickets] Ready as '+c.user.tag+'; /ticket registered '+(guildId?'in the configured server.':'globally.'));
+      console.log('[Cerberus Tickets] Ready as '+c.user.tag+' (v'+version+')'+'; /ticket registered '+(guildId?'in the configured server.':'globally.'));
     } catch(e) {
       console.error('[Cerberus Tickets] Command registration failed:',e.code||e.name);
       process.exitCode=1;
@@ -318,6 +354,7 @@ function main() {
         const [,key,arg,panelId]=(component?i.customId.split(':'):[]);
         const routed=command?i.options.getSubcommand():key;
         if(command&&routed==='setup') return setup(i,store);
+        if(command&&routed==='queue') return showQueue(i,store,{isAdmin,isStaff});
         if(command&&routed==='dashboard'){
           if(!isAdmin(i))return failure('Only a Discord server administrator can pair with the dashboard.');
           if(!dashboard?.server.listening)return failure('The dashboard is not enabled by the bot host.');
@@ -347,4 +384,4 @@ if(require.main===module) Promise.resolve().then(main).catch(e=>{
   console.error('[Cerberus Tickets] Startup failed:',e.code||e.message);
   process.exitCode=1;
 });
-module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter};
+module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter,priorities,priorityOf};
