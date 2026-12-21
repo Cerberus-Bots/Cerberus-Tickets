@@ -1,0 +1,286 @@
+'use strict';
+require('dotenv').config();
+const {
+  Client, GatewayIntentBits, Events, PermissionsBitField, OverwriteType, ChannelType,
+  SlashCommandBuilder, ButtonBuilder, ButtonStyle, ActionRowBuilder, StringSelectMenuBuilder,
+  ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, MessageFlags,
+} = require('discord.js');
+const {Store,keyedQueue,transcriptText,snowflake} = require('./state');
+const path = require('node:path');
+const P = PermissionsBitField.Flags;
+const opts = {allowedMentions:{parse:[]}};
+const privateReply = {...opts,flags:MessageFlags.Ephemeral};
+const fail = content => ({content,...opts});
+const types = {support:'General support',report:'Report an issue',appeal:'Moderation appeal',billing:'Billing or account support'};
+const theme = 0x7b5cfa;
+const controls = new ActionRowBuilder().addComponents(
+  new ButtonBuilder().setCustomId('ct:claim').setLabel('Claim').setStyle(ButtonStyle.Primary),
+  new ButtonBuilder().setCustomId('ct:release').setLabel('Release').setStyle(ButtonStyle.Secondary),
+  new ButtonBuilder().setCustomId('ct:close').setLabel('Close request').setStyle(ButtonStyle.Danger)
+);
+const writable = [P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles];
+const rolePerms = [P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.AttachFiles];
+const botPerms = [...writable,P.ManageChannels,P.ManageRoles];
+const cmd = new SlashCommandBuilder().setName('ticket').setDescription('Cerberus Tickets support desk')
+  .setDMPermission(false)
+  .addSubcommand(s=>s.setName('setup').setDescription('Post a support panel (Administrator only)')
+    .addRoleOption(o=>o.setName('staff').setDescription('Role that handles tickets').setRequired(true))
+    .addChannelOption(o=>o.setName('channel').setDescription('Where to post the support panel').addChannelTypes(ChannelType.GuildText).setRequired(true))
+    .addChannelOption(o=>o.setName('category').setDescription('Where to group private tickets').addChannelTypes(ChannelType.GuildCategory))
+    .addChannelOption(o=>o.setName('logs').setDescription('Private staff-only text channel for transcripts').addChannelTypes(ChannelType.GuildText)))
+  .addSubcommand(s=>s.setName('status').setDescription('Show the current ticket number, owner and claim'))
+  .addSubcommand(s=>s.setName('claim').setDescription('Assign this ticket to yourself (staff)'))
+  .addSubcommand(s=>s.setName('release').setDescription('Unassign a claim (claimant or admin)'))
+  .addSubcommand(s=>s.setName('add').setDescription('Add someone to this ticket (staff)')
+    .addUserOption(o=>o.setName('member').setDescription('Member to invite').setRequired(true)))
+  .addSubcommand(s=>s.setName('remove').setDescription('Remove a guest from this ticket (staff)')
+    .addUserOption(o=>o.setName('member').setDescription('Guest to remove').setRequired(true)))
+  .addSubcommand(s=>s.setName('close').setDescription('Preview and confirm closure'));
+function panel() {
+  return {
+    embeds:[new EmbedBuilder().setColor(theme).setTitle('🎟️ Cerberus Tickets')
+      .setDescription('Need a hand? Choose a topic below and tell us what happened. Only you, the support team and any guests staff add can see your ticket. Server administrators can also see it.\n\nNever share passwords, tokens or payment-card details. Staff can retain a transcript if they have enabled logging.')],
+    components:[new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('ct:open').setPlaceholder('Choose a support topic').addOptions(Object.entries(types).map(([value,label])=>({value,label}))))],
+    ...opts,
+  };
+}
+const tag = t => 'CT:' + t.number + ':' + t.owner;
+const isAdmin = i=>i.memberPermissions?.has(P.Administrator) === true;
+const isStaff = (i,t)=>isAdmin(i) || i.member.roles?.cache?.has(t.staff) || i.member.roles?.includes?.(t.staff);
+function safeLog(channel, guild, staff, bot) {
+  if (!channel || channel.type !== ChannelType.GuildText || !channel.permissionsFor(bot)?.has(writable)) return false;
+  const overwrites = channel.permissionOverwrites.cache;
+  if (!overwrites.get(guild.id)?.deny.has(P.ViewChannel)) return false;
+  return !overwrites.some(o=>o.allow.has(P.ViewChannel) && ![staff,bot.id].includes(o.id));
+}
+const failure = err=>{
+  const e = Error(err);
+  e.userFacing = true;
+  throw e;
+};
+async function fetchChannel(guild,id) {
+  try { return await guild.channels.fetch(id,{force:true}); }
+  catch(e) { if (e.code === 10003) return null; throw e; }
+}
+async function setup(i,store) {
+  if (!isAdmin(i)) return failure('Only a server administrator can configure the support desk.');
+  const staff=i.options.getRole('staff',true), channel=i.options.getChannel('channel',true);
+  const category=i.options.getChannel('category'), log=i.options.getChannel('logs');
+  const bot=i.guild.members.me;
+  if (staff.id===i.guild.id || staff.managed) return failure('Choose a dedicated, non-managed support role, not @everyone.');
+  if (!bot.permissions.has(botPerms)) return failure('Check the bot’s server permissions: Manage Channels, Manage Roles, View Channel, Send Messages, Read Message History, Embed Links and Attach Files.');
+  if (!channel.permissionsFor(bot)?.has([P.ViewChannel,P.SendMessages,P.EmbedLinks])) return failure('I cannot post an embed in that channel.');
+  if (category && !category.permissionsFor(bot)?.has([P.ViewChannel,P.ManageChannels])) return failure('I cannot manage channels in that category.');
+  if (log?.id===channel.id || (log && !safeLog(log,i.guild,staff.id,bot))) {
+    return failure('Logs must be in a separate staff-only text channel. Explicitly deny View Channel to @everyone and only allow View Channel for the chosen support role and this bot member. The bot also needs Attach Files.');
+  }
+  const msg=await channel.send(panel());
+  try {
+    store.change(d=>{
+      const prior=d.guilds[i.guildId];
+      d.guilds[i.guildId]={staff:staff.id,category:category?.id||null,log:log?.id||null,panel:msg.id,next:prior?.next||1};
+    });
+  } catch(e) { await msg.delete().catch(()=>{}); throw e; }
+  await i.editReply(fail('Support panel posted: '+msg.url+'. Older panels are no longer active.'));
+}
+async function showOpen(i,store) {
+  const conf=store.data.guilds[i.guildId];
+  if (!conf || conf.panel!==i.message.id) return i.reply({...privateReply,content:'This panel was replaced. Please use the latest support panel.'});
+  const kind=i.values[0];
+  if (!Object.hasOwn(types,kind)) return i.reply({...privateReply,content:'Unknown topic.'});
+  return i.showModal(new ModalBuilder().setCustomId('ct:new:'+kind+':'+conf.panel).setTitle(types[kind])
+    .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('summary')
+      .setLabel('How can we help?').setStyle(TextInputStyle.Paragraph).setMinLength(5).setMaxLength(800).setRequired(true))));
+}
+async function open(i,store,kind,panelId,cooldowns) {
+  const conf=store.data.guilds[i.guildId];
+  if (!conf || conf.panel!==panelId || !Object.hasOwn(types,kind)) return failure('That panel is no longer active.');
+  const owner=i.user.id;
+  const k=i.guildId+':'+owner;
+  const old=Object.values(store.data.tickets).find(t=>t.guild===i.guildId && t.owner===owner);
+  if (old) {
+    if (await fetchChannel(i.guild,old.channel)) return failure('You already have a ticket: <#'+old.channel+'>.');
+    store.change(d=>{delete d.tickets[old.channel];});
+  }
+  if ((cooldowns.get(k)||0)>Date.now()) return failure('Please wait before opening another ticket.');
+  if (!await i.guild.roles.fetch(conf.staff)) return failure('The support role was removed. Ask an administrator to run /ticket setup.');
+  const parent = conf.category ? await fetchChannel(i.guild,conf.category) : null;
+  if (conf.category && parent?.type !== ChannelType.GuildCategory) return failure('The configured ticket category was removed. Ask an administrator to run /ticket setup.');
+  const number=conf.next;
+  const ticket={number,owner,kind,staff:conf.staff,log:conf.log,claim:null,guests:[],guild:i.guildId,createdAt:Date.now()};
+  const channel=await i.guild.channels.create({
+    name:'ticket-'+String(number).padStart(4,'0'),
+    type:ChannelType.GuildText,topic:tag(ticket),parent:parent?.id,
+    permissionOverwrites:[
+      {id:i.guild.id,type:OverwriteType.Role,deny:[P.ViewChannel]},
+      {id:owner,type:OverwriteType.Member,allow:rolePerms},
+      {id:conf.staff,type:OverwriteType.Role,allow:rolePerms},
+      {id:i.client.user.id,type:OverwriteType.Member,allow:botPerms},
+    ],
+    reason:'Cerberus Tickets: opened by '+owner,
+  });
+  ticket.channel=channel.id;
+  try {
+    await channel.send({embeds:[new EmbedBuilder().setColor(theme).setTitle('🎟️ Ticket #'+number+' · '+types[kind])
+      .setDescription('Opened by <@'+owner+'>\n\n'+i.fields.getTextInputValue('summary'))
+      .setFooter({text:'Cerberus Tickets · Keep sensitive details out of your ticket'})],
+      components:[controls],...opts});
+    store.change(d=>{d.tickets[channel.id]=ticket;d.guilds[i.guildId].next++;});
+  } catch(e) {
+    await channel.delete('Cerberus Tickets: incomplete setup').catch(()=>{});
+    throw e;
+  }
+  const until=Date.now()+30000;
+  cooldowns.set(k,until);
+  setTimeout(()=>{if(cooldowns.get(k)===until) cooldowns.delete(k);},30000).unref();
+  await i.editReply(fail('Your ticket is open: '+channel.url));
+}
+async function fetchHistory(channel) {
+  let before;
+  const rows=[];
+  for (let n=0;n<5;n++) {
+    const page=await channel.messages.fetch({limit:100,before,cache:false});
+    rows.push(...page.values());
+    if (page.size<100) break;
+    before=page.last().id;
+  }
+  const truncated = rows.length===500 && (await channel.messages.fetch({limit:1,before,cache:false})).size>0;
+  rows.sort((a,b)=>a.createdTimestamp-b.createdTimestamp || (BigInt(a.id)<BigInt(b.id)?-1:1));
+  return {rows,truncated};
+}
+async function finish(i,store,t,channel) {
+  let summary='Ticket closed; no transcript channel was configured.';
+  if (t.log) {
+    const log=await fetchChannel(i.guild,t.log);
+    if (!safeLog(log,i.guild,t.staff,i.guild.members.me) || log.id===channel.id) return failure('The transcript channel is missing or no longer private. The ticket was not deleted.');
+    {
+      const {rows,truncated}=await fetchHistory(channel);
+      const buffer=Buffer.from(transcriptText(t,rows,truncated));
+      if (buffer.length>7_500_000) return failure('The transcript is too large to archive safely. The ticket was not deleted.');
+      // Check again after fetching history in case the log permissions changed.
+      const target=await fetchChannel(i.guild,t.log);
+      if (!safeLog(target,i.guild,t.staff,i.guild.members.me)) return failure('The log channel changed while preparing the transcript. Nothing was deleted.');
+      await target.send({content:'Ticket #'+t.number+' · '+types[t.kind]+' · Closed by <@'+i.user.id+'>',files:[{attachment:buffer,name:'ticket-'+t.number+'.txt'}],...opts});
+    }
+    summary='Ticket closed and the transcript was saved in the staff logs.';
+  }
+  await channel.delete('Cerberus Tickets #'+t.number+' closed by '+i.user.id);
+  store.change(d=>{delete d.tickets[channel.id];});
+  await i.editReply(fail(summary)).catch(()=>{});
+}
+async function action(i,store,key,confirmations,nonce) {
+  const t=store.data.tickets[i.channelId];
+  if (!t || t.guild!==i.guildId) return failure('Use this action in a ticket channel.');
+  const channel=await fetchChannel(i.guild,i.channelId);
+  if (!channel || channel.topic!==tag(t)) return failure('The ticket channel no longer matches its saved record. Nothing was changed.');
+  const staff=isStaff(i,t);
+  const owner=i.user.id===t.owner;
+  if (key==='status' && (owner||staff||t.guests.includes(i.user.id))) {
+    return i.editReply(fail('Ticket #'+t.number+' · '+types[t.kind]+' · Owner <@'+t.owner+'> · '+(t.claim?'Claimed by <@'+t.claim+'>':'Unclaimed')+'.'));
+  }
+  if (key==='close') {
+    if (!staff && !owner) return failure('Only the ticket owner or staff can request closure.');
+    // Bot restart intentionally invalidates unfinished confirmations.
+    const n=require('node:crypto').randomUUID().slice(0,16);
+    confirmations.set(n,{actor:i.user.id,channel:i.channelId,expires:Date.now()+120000});
+    setTimeout(()=>confirmations.delete(n),120000).unref();
+    const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ct:confirm:'+n)
+      .setStyle(ButtonStyle.Danger).setLabel('Confirm close'));
+    return i.editReply({content:'This permanently deletes this channel. '+(t.log?'A text transcript will be archived first.':'No transcript is configured.')+' Ignore this message to cancel. This button expires in two minutes.',components:[row],...opts});
+  }
+  if (key==='confirm') {
+    const c=confirmations.get(nonce);
+    if (!c||c.actor!==i.user.id||c.channel!==i.channelId||Date.now()>c.expires||(!owner&&!staff)) return failure('That confirmation is invalid or expired. Request closure again.');
+    confirmations.delete(nonce);
+    return finish(i,store,t,channel);
+  }
+  if (!staff) return failure('Only support staff can perform this action.');
+  if (key==='claim') {
+    if (t.claim) return failure('This ticket is already claimed by <@'+t.claim+'>.');
+    store.change(d=>{d.tickets[channel.id].claim=i.user.id;});
+    await channel.send(fail('🙋 Claimed by <@'+i.user.id+'>.')).catch(()=>{});
+    return i.editReply(fail('Ticket claimed.'));
+  }
+  if (key==='release') {
+    if (!t.claim) return failure('This ticket is already unclaimed.');
+    if (t.claim!==i.user.id && !isAdmin(i)) return failure('Only the claimant or an administrator can release this ticket.');
+    store.change(d=>{d.tickets[channel.id].claim=null;});
+    await channel.send(fail('This ticket is now unclaimed.')).catch(()=>{});
+    return i.editReply(fail('Claim released.'));
+  }
+  if (key==='add'||key==='remove') {
+    const u=i.options.getUser('member',true);
+    if (u.bot||u.id===t.owner) return failure('The ticket opener and bots cannot be added or removed as guests.');
+    if (key==='add') {
+      if (t.guests.includes(u.id)) return failure('This member is already a guest.');
+      if (t.guests.length>=10) return failure('A ticket can have no more than ten guests.');
+      const member=await i.guild.members.fetch(u.id).catch(e=>{if(e.code===10007)return null;throw e;});
+      if (!member) return failure('That person is not in this server.');
+      if (channel.permissionsFor(member)?.has(P.ViewChannel)) return failure('That member already has access through their role or server permissions.');
+      await channel.permissionOverwrites.edit(u.id,Object.fromEntries(['ViewChannel','SendMessages','ReadMessageHistory','AttachFiles'].map(p=>[p,true])),{type:OverwriteType.Member});
+      try {store.change(d=>{d.tickets[channel.id].guests.push(u.id);});}
+      catch(e) {await channel.permissionOverwrites.delete(u.id).catch(()=>{});throw e;}
+    } else {
+      if (!t.guests.includes(u.id)) return failure('That member is not an added guest.');
+      // Delete only the explicit guest overwrite. A staff or admin role can still have access.
+      await channel.permissionOverwrites.delete(u.id);
+      store.change(d=>{d.tickets[channel.id].guests=d.tickets[channel.id].guests.filter(x=>x!==u.id);});
+    }
+    return i.editReply(fail((key==='add'?'Guest added.':'Guest access removed. Staff roles and administrators retain their usual access.')));
+  }
+  return failure('Unknown ticket action.');
+}
+function main() {
+  const token=process.env.DISCORD_TOKEN?.trim(), guildId=process.env.DISCORD_GUILD_ID?.trim();
+  if (!token) throw Error('Set DISCORD_TOKEN for the separate Cerberus Tickets application.');
+  if (guildId&&!snowflake.test(guildId)) throw Error('DISCORD_GUILD_ID must be a Discord server ID.');
+  const store=new Store(process.env.TICKET_STATE_FILE||path.resolve('data/tickets.json'));
+  const queue=keyedQueue(), confirmations=new Map(), cooldowns=new Map();
+  const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.MessageContent],...opts});
+  client.once(Events.ClientReady, async c=>{
+    try {
+      // This application is dedicated to this bot and owns these command sets.
+      if(guildId) await (await c.guilds.fetch(guildId)).commands.set([cmd]);
+      else await c.application.commands.set([cmd]);
+      console.log('[Cerberus Tickets] Ready as '+c.user.tag+'; /ticket registered '+(guildId?'in the configured server.':'globally.'));
+    } catch(e) {
+      console.error('[Cerberus Tickets] Command registration failed:',e.code||e.name);
+      process.exitCode=1;
+      c.destroy();
+    }
+  });
+  client.on(Events.InteractionCreate,async i=>{
+    const command=i.isChatInputCommand()&&i.commandName==='ticket';
+    const component=(i.isStringSelectMenu()||i.isButton()||i.isModalSubmit())&&i.customId.startsWith('ct:');
+    if (!i.inCachedGuild() || (!command&&!component)) return;
+    try {
+      if(i.isStringSelectMenu() && i.customId==='ct:open') return await showOpen(i,store);
+      await i.deferReply(privateReply);
+      await queue(i.guildId,async()=>{
+        const [,key,arg,panelId]=(component?i.customId.split(':'):[]);
+        const routed=command?i.options.getSubcommand():key;
+        if(command&&routed==='setup') return setup(i,store);
+        if(i.isModalSubmit()&&routed==='new') return open(i,store,arg,panelId,cooldowns);
+        return action(i,store,routed,confirmations,arg);
+      });
+    } catch(e) {
+      if (!e.userFacing) console.error('[Cerberus Tickets] Interaction failed:',e.code||e.name);
+      const response=fail(e.userFacing?e.message:'Could not complete that action. Verify the bot’s permissions and try again.');
+      if(i.deferred||i.replied) await i.editReply(response).catch(()=>{});
+      else await i.reply({...response,...privateReply}).catch(()=>{});
+    }
+  });
+  client.on(Events.ChannelDelete,channel=> {
+    void queue(channel.guildId,()=> {
+      if(store.data.tickets[channel.id]) store.change(d=>{delete d.tickets[channel.id];});
+    }).catch(e=>console.error('[Cerberus Tickets] Ticket cleanup failed:',e.code||e.name));
+  });
+  client.on(Events.Error,e=>console.error('[Cerberus Tickets] Discord client error:',e.code||e.name));
+  for(const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{client.destroy();});
+  return client.login(token);
+}
+if(require.main===module) Promise.resolve().then(main).catch(e=>{
+  console.error('[Cerberus Tickets] Startup failed:',e.code||e.message);
+  process.exitCode=1;
+});
+module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action};

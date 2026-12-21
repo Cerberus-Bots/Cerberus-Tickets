@@ -1,0 +1,19 @@
+{
+  "name": "cerberus-tickets",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private Discord support tickets",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test",
+    "check": "node --check index.js && node --check state.js"
+  },
+  "dependencies": {
+    "discord.js": "14.28.1",
+    "dotenv": "16.6.1"
+  }
+}
