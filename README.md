@@ -1,4 +1,4 @@
-# Cerberus Tickets · v1.1.0
+# Cerberus Tickets · v1.2.0
 
 A separate Discord support bot. It does not use Lavalink, Spotify, the Cerberus Music bot token, or a database server. It supports private tickets, assignment, guests, two-step closure and optional staff-only transcripts.
 
@@ -11,6 +11,8 @@ A separate Discord support bot. It does not use Lavalink, Spotify, the Cerberus 
 5. As a Discord administrator, run `/ticket setup staff:@Support channel:#support category:Tickets logs:#ticket-logs`. The last two options are optional. Create the role and channels beforehand. Just one panel is active per server; rerunning setup replaces the active panel for future tickets only.
 
 ### Ticket flow
+
+- Use `/ticket queue` as support staff or an administrator in a server text channel. It replies privately with how many tickets you can see are open, unclaimed, or urgent, and shows the highest-priority ten. Inaccessible and deleted channels are excluded.
 
 - Members select a topic (general support, report an issue, moderation appeal, or billing/account support), then fill in a short private form. Each member can open one ticket at a time per Discord server, with a brief cooldown after opening. Discord administrators can see normal private channels.
 - Use **Claim**, **Release** and **Close request** buttons or `/ticket claim|release|close`. Use `/ticket status` for current ownership. Only staff can claim; the claimant or an administrator can release.
@@ -43,3 +45,9 @@ The web listener is **off by default**; ticket commands continue working without
 5. Test against a nonproduction Discord server first. Post a panel, open a ticket as a non-staff member and refresh the dashboard. Verify an unrelated server cannot be selected, and removing Administrator rights denies dashboard access. The web UI never serves ticket message bodies or transcripts. Transcripts remain in Discord’s private logs.
 
 For **localhost development only**, set `DASHBOARD_LOCAL_DEV=true`, `DASHBOARD_ORIGIN=http://127.0.0.1:8080` and `DASHBOARD_PORT=8080`. The special development cookie is deliberately not marked Secure because this mode is hard restricted to loopback. Do not port-forward this mode; it is only for a browser on the same computer.
+
+### Ticket priority and handoff
+
+- Support staff can set `/ticket priority level:low|normal|high|urgent`. New tickets and older tickets without a priority show **Normal**.
+- The current claimant or a server administrator can use `/ticket transfer member:@Name` on a claimed ticket. The new claimant must be a human in the same server with the ticket's support role or Administrator access. Handoffs change the assigned staff member, not the member who opened the ticket.
+- `/ticket status` shows the ticket priority and the current claim.
