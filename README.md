@@ -57,10 +57,19 @@ The command above creates the default panel. To keep support and appeals separat
 
 Use `/ticket panels` to find active panels. There can be up to 12 named panels plus the default. Use 1–24 lowercase letters, numbers, and hyphens in a panel name; start and end with a letter or number. Reposting the same panel replaces only its old message as the way to open new tickets. Existing ticket channels and their staff assignments are unchanged. Members may have **one open ticket per server** across all panels.
 
+## How a ticket works
+
+1. A member picks a topic on a panel and submits a description. The bot makes a private channel; there is one open ticket per member per server.
+2. Staff use the private queue to claim, prioritize or transfer tickets. Guests are optional and can see prior messages if added.
+3. Staff can request resolution and wait for the opener to decide, or an eligible user can preview and confirm immediate closure. If private logs are configured, archiving must succeed before deletion.
+4. Admins can run `/ticket check` for the default panel or `/ticket check panel:appeals` for a named panel. It reports the current setup without changing it or reading ticket conversations.
+
 ## Commands
 
 | Command | Who uses it | What it does |
 | --- | --- | --- |
+| `/ticket help` | Anyone in the server | Privately read the workflow and command guide. |
+| `/ticket check [panel:appeals]` | Administrator | Privately verify a panel message, support role, category, logs and relevant bot permissions. |
 | `/ticket setup`, `/ticket panels` | Administrator | Post a panel and list active panels. |
 | `/ticket status` | Opener, staff, invited guests | See the current priority and claim. |
 | `/ticket queue` | Support staff, Administrator | Privately list open tickets you can see, urgent first. |
