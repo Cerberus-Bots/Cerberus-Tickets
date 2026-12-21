@@ -1,6 +1,6 @@
 {
   "name": "cerberus-tickets",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "Private Discord support tickets",
   "main": "index.js",
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node index.js",
     "test": "node --test",
-    "check": "node --check index.js && node --check state.js && node --check dashboard.js && node --check dashboard/app.js && node --check ticket-queue.js && node --check panels.js && node --check ticket-export.js"
+    "check": "node --check index.js && node --check state.js && node --check dashboard.js && node --check dashboard/app.js && node --check ticket-queue.js && node --check panels.js && node --check ticket-export.js && node --check ticket-faq.js"
   },
   "dependencies": {
     "discord.js": "14.28.1",

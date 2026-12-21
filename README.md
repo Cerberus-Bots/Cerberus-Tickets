@@ -69,6 +69,7 @@ Use `/ticket panels` to find active panels. There can be up to 12 named panels p
 | Command | Who uses it | What it does |
 | --- | --- | --- |
 | `/ticket help` | Anyone in the server | Privately read the workflow and command guide. |
+| `/ticket faq topic:<choice>` | Anyone in the server | Privately look up a published Veyra or Cerberus Tickets answer, if enabled. |
 | `/ticket check [panel:appeals]` | Administrator | Privately verify a panel message, support role, category, logs and relevant bot permissions. |
 | `/ticket setup`, `/ticket panels` | Administrator | Post a panel and list active panels. |
 | `/ticket status` | Opener, staff, invited guests | See the current priority and claim. |
@@ -90,6 +91,10 @@ A resolution request remains valid for 24 hours. Only the original opener can ch
 - For transcripts, explicitly **deny View Channel to @everyone** in the separate logs channel. Only allow the chosen staff role and the bot as explicit overrides. Discord Administrators retain their normal access. The bot rechecks log permissions before uploading a file.
 - A transcript can contain up to the newest 500 messages. Attachments are **linked**, not copied. If configured archiving fails, the bot does not delete the ticket. With no logs channel, a confirmed close deletes without a transcript.
 - The web dashboard does not read ticket messages or transcripts. Do not enter credentials or payment details into tickets, and set a retention policy for staff logs.
+
+## Optional public FAQ
+
+The FAQ is **off by default**. To enable it, set `VEYRA_SUPPORT_ORIGIN` on the bot host to the verified public HTTPS origin of your [Veyra Public Support API](https://github.com/lowtidecoder/veyra-api) installation, without a path, then restart. The bot calls `POST /v1/lookup` only with a hard-coded public question matching the chosen topic. Discord replies privately; the API never receives Discord IDs, ticket contents, transcripts, or free-form input. It cannot watch or train on conversations. A bad configuration disables only the FAQ; if the API is unavailable, the bot still serves `/ticket help` and all core ticket commands.
 
 ## Optional web dashboard
 

@@ -16,7 +16,7 @@ function mkStore(t) {
 test('command and public panel serialize with four topics',()=>{
   const s=cmd.toJSON();
   assert.equal(s.name,'ticket');
-  assert.deepEqual(s.options.map(v=>v.name),['help','check','setup','panels','queue','dashboard','status','claim','release','priority','transfer','add','remove','export','resolve','close']);
+  assert.deepEqual(s.options.map(v=>v.name),['help','faq','check','setup','panels','queue','dashboard','status','claim','release','priority','transfer','add','remove','export','resolve','close']);
   assert.equal(panel().components[0].toJSON().components[0].options.length,4);
   assert.deepEqual(panel().allowedMentions.parse,[]);
 });
