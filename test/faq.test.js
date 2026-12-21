@@ -15,7 +15,7 @@ test('FAQ slash choices send only the six predefined questions without identifie
   assert.equal(faq.options[0].required,true);
   for(const id of Object.keys(FAQ_TOPICS)){
     const result=await lookupFaq(id,origin,{fetchFn:async(url,opts)=>{
-      assert.equal(url.href,origin+'/v1/lookup');
+      assert.equal(String(url),origin+'/v1/lookup');
       assert.equal(opts.method,'POST');
       assert.equal(opts.credentials,'omit');
       assert.equal(opts.redirect,'error');
@@ -25,7 +25,7 @@ test('FAQ slash choices send only the six predefined questions without identifie
     }});
     assert.deepEqual(result?.sources,[allowed]);
   }
-  for(const q of ['Please inspect my ticket','constructor','__proto__']){
+  for(const q of ['Please inspect my ticket','constructor','__proto__','music-lavalink']){
     const result=await lookupFaq(q,origin,{fetchFn:()=>assert.fail('Unexpected HTTP request')});
     assert.equal(result,null);
   }
@@ -35,7 +35,7 @@ test('FAQ treats non-public, path-bearing, and non-HTTPS origins as disabled con
   assert.equal(faqOrigin(origin+'/'),origin);
   for(const v of ['http://example.com','https://127.0.0.1','https://[::1]','https://example.com:8443','https://example.com/path',
     'https://user:pass@example.com','https://example.com?a=b','https://example.com/#x','https://discord.local'])
-    assert.throws(()=>faqOrigin(v),/public HTTPS origin/);
+    assert.throws(()=>faqOrigin(v),/HTTPS origin|public DNS name/);
 });
 test('FAQ does not render unvetted links or Discord mentions',async()=>{
   const result=await lookupFaq(topic,origin,{fetchFn:async()=>json(body({
@@ -44,7 +44,7 @@ test('FAQ does not render unvetted links or Discord mentions',async()=>{
       {url:'https://github.com/lowtidecoder/Veyra-AI#run-with-docker'},{url:origin+'/docs/faq'}],
   }))});
   assert.ok(!result.answer.includes('@')&&!result.answer.includes('https:'));
-  assert.deepEqual(result.sources,[allowed,'https://github.com/lowtidecoder/Veyra-AI#run-with-docker',origin+'/docs/faq']);
+  assert.deepEqual(result.sources,[allowed,'https://github.com/lowtidecoder/Veyra-AI#run-with-docker']);
 });
 test('FAQ fails closed on invalid, redirect, and oversized responses',async()=>{
   for(const make of [
