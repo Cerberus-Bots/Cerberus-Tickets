@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="robots" content="noindex,nofollow">
+<title>Cerberus Tickets / Staff dashboard</title>
+<link rel="stylesheet" href="/dashboard/style.css"><script src="/dashboard/app.js" defer></script>
+</head>
+<body>
+<header><a href="/dashboard" aria-label="Cerberus Tickets dashboard">CERBERUS<span> / TICKETS</span></a><button id="logout" type="button" hidden>Sign out</button></header>
+<main>
+  <p class="eyebrow">◆ PRIVATE WORKSPACE</p>
+  <h1 id="title">Staff dashboard</h1>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section id="signin" class="card" aria-labelledby="sign-title">
+    <h2 id="sign-title">Pair from Discord</h2>
+    <p>Run <code>/ticket dashboard</code> as an Administrator, then open the private link the bot sends. Links expire after three minutes and work once.</p>
+    <button id="pair" hidden type="button">Open dashboard</button>
+  </section>
+  <div id="workspace" hidden>
+    <p class="intro">Ticket activity and panel settings for this Discord server. The dashboard does not read ticket messages.</p>
+    <div class="stats"><div><small>OPEN TICKETS</small><strong id="open-count">—</strong></div><div><small>CLAIMED</small><strong id="claimed-count">—</strong></div></div>
+    <div class="grid">
+      <section class="card" aria-labelledby="panel-title">
+        <h2 id="panel-title">Ticket panel</h2><p>Publish a new panel; it replaces the previous panel for future tickets. Open tickets keep their current settings.</p>
+        <form id="settings">
+          <label>Support role<select id="staff" name="staff" required></select></label>
+          <label>Panel channel<select id="channel" name="channel" required></select></label>
+          <label>Ticket category<select id="category" name="category"></select></label>
+          <label>Private transcript channel<select id="log" name="log"></select></label>
+          <p class="hint">Optional: deny <code>View Channel</code> to @everyone in the transcript channel and grant it only to the support role and this bot.</p>
+          <button id="publish" type="submit">Publish panel</button>
+          <a id="panel-link" hidden target="_blank" rel="noopener noreferrer">View new panel ↗</a>
+        </form>
+      </section>
+      <section class="card" aria-labelledby="open-title">
+        <div class="section-title"><h2 id="open-title">Open tickets</h2><button id="refresh" type="button">Refresh</button></div>
+        <p id="list-caption">Latest 100 tickets.</p>
+        <div class="table-scroll"><table><thead><tr><th scope="col">Ticket</th><th scope="col">Topic</th><th scope="col">Status</th><th scope="col">Opened</th></tr></thead><tbody id="tickets"></tbody></table></div>
+      </section>
+    </div>
+  </div>
+</main>
+</body>
+</html>

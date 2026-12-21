@@ -1,4 +1,4 @@
-# Cerberus Tickets · v1.0.0
+# Cerberus Tickets · v1.1.0
 
 A separate Discord support bot. It does not use Lavalink, Spotify, the Cerberus Music bot token, or a database server. It supports private tickets, assignment, guests, two-step closure and optional staff-only transcripts.
 
@@ -31,3 +31,15 @@ npm run check
 npm test
 npm start
 ```
+
+## Optional staff web dashboard
+
+The web listener is **off by default**; ticket commands continue working without it. The dashboard can show open/claimed counts and the latest 100 open ticket records (number, topic, opening time and claim status), and publish a support panel with a staff role, panel channel, optional category and optional private transcript channel. Publishing uses the same checks and saved settings as `/ticket setup`. This is a one-panel release, not a public dashboard, analytics product, or browser ticket inbox.
+
+1. Choose a verified HTTPS origin that you control. Do not set one on an HTTP-only public hosting plan.
+2. For a same-machine reverse proxy, set `DASHBOARD_ORIGIN=https://tickets.example.com`, `DASHBOARD_PORT=8080` and leave the listener on `127.0.0.1`. Terminate HTTPS at the proxy, forward only the `/dashboard` path and its child paths, preserve the original **Host** and **Origin** headers and serve no shared caches. Do not expose port 8080 publicly. The service does not trust forwarding headers.
+3. To serve native HTTPS directly on a mapped port, set `DASHBOARD_BIND=0.0.0.0` and provide both `DASHBOARD_TLS_CERT` (PEM full chain) and `DASHBOARD_TLS_KEY` (PEM private key). Set `DASHBOARD_ORIGIN` to the exact public browser origin, including its port if not 443. Store TLS files outside a served directory and protect their file permissions. Ensure the mapping supports TLS to the app and produces the exact configured Host; do not use public HTTP between the browser and app. On Wispbyte, set `DASHBOARD_PORT=15299` for the current Cerberus Tickets allocation **only if** the browser-to-app path is verified as HTTPS or there is a verified trusted local HTTPS reverse proxy, with headers preserved. Provider subdomain availability does not by itself verify TLS.
+4. Restart the dedicated bot. As a server Administrator, run `/ticket dashboard` and open the ephemeral pairing link. Click **Open dashboard**. Do not share the link: it is a one-time bearer credential to this server, valid for three minutes. The Discord user’s live Administrator permission is checked when the code is exchanged and on each protected read/write. Closing the bot also invalidates all pairings and 20-minute browser sessions.
+5. Test against a nonproduction Discord server first. Post a panel, open a ticket as a non-staff member and refresh the dashboard. Verify an unrelated server cannot be selected, and removing Administrator rights denies dashboard access. The web UI never serves ticket message bodies or transcripts. Transcripts remain in Discord’s private logs.
+
+For **localhost development only**, set `DASHBOARD_LOCAL_DEV=true`, `DASHBOARD_ORIGIN=http://127.0.0.1:8080` and `DASHBOARD_PORT=8080`. The special development cookie is deliberately not marked Secure because this mode is hard restricted to loopback. Do not port-forward this mode; it is only for a browser on the same computer.
