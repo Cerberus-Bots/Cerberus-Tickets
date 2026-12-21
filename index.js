@@ -32,6 +32,9 @@ const rolePerms = [P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.AttachFil
 const botPerms = [...writable,P.ManageChannels,P.ManageRoles];
 const cmd = new SlashCommandBuilder().setName('ticket').setDescription('Cerberus Tickets support desk')
   .setDMPermission(false)
+  .addSubcommand(s=>s.setName('help').setDescription('Read the private ticket command and workflow guide'))
+  .addSubcommand(s=>s.setName('check').setDescription('Check a panel and the bot’s permissions (Administrator only)')
+    .addStringOption(o=>o.setName('panel').setDescription('Panel slug; omit for default').setMinLength(1).setMaxLength(24)))
   .addSubcommand(s=>s.setName('setup').setDescription('Post a support panel (Administrator only)')
     .addRoleOption(o=>o.setName('staff').setDescription('Role that handles tickets').setRequired(true))
     .addChannelOption(o=>o.setName('channel').setDescription('Where to post the support panel').addChannelTypes(ChannelType.GuildText).setRequired(true))
@@ -119,6 +122,62 @@ async function showPanels(i,store) {
     ? '**'+slug+'** · [Open panel message](https://discord.com/channels/'+i.guildId+'/'+conf.channel+'/'+conf.panel+')'
     : '**'+slug+'** · Legacy panel. Repost it with /ticket setup to show its link.');
   return i.editReply({...fail('**Configured ticket panels**\n'+rows.join('\n')),flags:MessageFlags.SuppressEmbeds});
+}
+function showHelp(i) {
+  const guide=new EmbedBuilder().setColor(theme).setTitle('🎟️ Cerberus Tickets · Quick guide')
+    .setDescription('To open a ticket, choose a topic on your server’s support panel and describe the issue. Members can open one ticket per server. This help is only visible to you.')
+    .addFields(
+      {name:'Members',value:'`/ticket help` · This guide\n`/ticket status` · Check priority and assignment\n`/ticket close` · Preview and confirm permanent closure'},
+      {name:'Support team',value:'`/ticket queue` · See tickets you can access\n`/ticket claim` / `/ticket release` · Take or release an assignment\n`/ticket priority` / `/ticket transfer` · Triage or hand off\n`/ticket add` / `/ticket remove` · Manage guests\n`/ticket resolve` · Ask the opener to accept closure\n`/ticket export` · Save a snapshot to private logs'},
+      {name:'Administrators',value:'`/ticket setup` · Post or replace a panel\n`/ticket panels` · List configured panels\n`/ticket check` · Check the default panel or choose a named panel\n`/ticket dashboard` · Pair if the host has enabled it'},
+      {name:'Privacy',value:'Only the opener, staff, invited guests and server admins can see the ticket. New guests can see earlier messages. Never post passwords, tokens or payment details.'},
+    );
+  return i.editReply({embeds:[guide],...opts});
+}
+async function checkReadable(request) {
+  try {return await request();}
+  catch(e) {
+    if ([10003,10008,10011,50001,50013].includes(e.code))return null;
+    throw e;
+  }
+}
+async function showCheck(i,store) {
+  if(!isAdmin(i))return failure('Only server administrators can check panel setup.');
+  const slug=i.options.getString('panel')??'default';
+  if(!validSlug(slug))return failure('Use a lowercase panel name. Run /ticket panels to see the available names.');
+  const conf=panelEntries(store.data.guilds[i.guildId]).find(([name])=>name===slug)?.[1];
+  if(!conf)return i.editReply(fail('No panel named **'+slug+'** is configured. Run /ticket panels or /ticket setup.'));
+  const guild=i.guild,bot=guild.members.me;
+  const fetch=id=>id?checkReadable(()=>fetchChannel(guild,id)):null;
+  const [staff,channel,category,log]=await Promise.all([
+    checkReadable(()=>guild.roles.fetch(conf.staff,{force:true,cache:false})),
+    fetch(conf.channel),fetch(conf.category),fetch(conf.log),
+  ]);
+  const botHas=(target,flags)=>!!bot&&!!target.permissionsFor(bot)?.has(flags);
+  const guildPermissions=bot?.permissions;
+  const missing=Object.entries({
+    ViewChannel:P.ViewChannel,SendMessages:P.SendMessages,ReadMessageHistory:P.ReadMessageHistory,
+    EmbedLinks:P.EmbedLinks,AttachFiles:P.AttachFiles,ManageChannels:P.ManageChannels,ManageRoles:P.ManageRoles,
+  }).filter(([,flag])=>!guildPermissions?.has(flag)).map(([name])=>name);
+  const lines=[
+    missing.length?'⚠️ Bot is missing server permissions: '+missing.join(', ')+'.':'✅ Bot has the required server permissions.',
+    staff&&staff.id!==guild.id&&!staff.managed?'✅ Support role exists.':'⚠️ Support role is missing, inaccessible or invalid.',
+  ];
+  if(!conf.channel)lines.push('ℹ️ Legacy panel has no saved channel. Repost it with /ticket setup to check it.');
+  else if(channel?.type!==ChannelType.GuildText)lines.push('⚠️ Panel channel is missing, inaccessible or not a text channel.');
+  else if(!botHas(channel,[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.EmbedLinks])) lines.push('⚠️ Bot cannot view, post embeds or read history in the panel channel.');
+  else {
+    const post=await checkReadable(()=>channel.messages.fetch({message:conf.panel,force:true,cache:false}));
+    const active=post?.author?.id===bot.id&&post.components?.some(row=>row.components?.some(component=>component.customId==='ct:open'));
+    lines.push(active?'✅ Support panel message exists.':'⚠️ Support panel message is missing, inaccessible or no longer has its ticket menu.');
+  }
+  lines.push(!conf.category?'ℹ️ No separate ticket category is configured (optional).':
+    category?.type!==ChannelType.GuildCategory?'⚠️ Ticket category is missing, inaccessible or invalid.':
+    botHas(category,[P.ViewChannel,P.ManageChannels])?'✅ Bot can manage the configured ticket category.':'⚠️ Bot cannot view or manage the ticket category.');
+  lines.push(!conf.log?'ℹ️ No private logs are configured. A confirmed close will not archive a transcript.':
+    log?.type!==ChannelType.GuildText?'⚠️ Logs channel is missing, inaccessible or invalid.':
+    bot&&log.id!==conf.channel&&safeLog(log,guild,conf.staff,bot)?'✅ Logs pass the bot’s privacy and attachment checks.':'⚠️ Logs fail privacy or bot-permission checks. Check @everyone visibility and staff/bot overrides.');
+  return i.editReply(fail('**Panel check: '+slug+'**\n'+lines.join('\n')+'\n\nNo settings changed. Run /ticket setup to update a panel.'));
 }
 async function showOpen(i,store) {
   const match=panelByMessage(store.data.guilds[i.guildId],i.message.id);
@@ -409,6 +468,8 @@ function main() {
     try {
       if(i.isStringSelectMenu() && i.customId==='ct:open') return await showOpen(i,store);
       await i.deferReply(privateReply);
+      if(command&&i.options.getSubcommand()==='help')return await showHelp(i);
+      if(command&&i.options.getSubcommand()==='check')return await showCheck(i,store);
       await queue(i.guildId,async()=>{
         const [,key,arg,panelId]=(component?i.customId.split(':'):[]);
         const routed=command?i.options.getSubcommand():key;
@@ -444,4 +505,4 @@ if(require.main===module) Promise.resolve().then(main).catch(e=>{
   console.error('[Cerberus Tickets] Startup failed:',e.code||e.message);
   process.exitCode=1;
 });
-module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter,priorities,priorityOf,showOpen,showPanels};
+module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter,priorities,priorityOf,showOpen,showPanels,showHelp,showCheck};
