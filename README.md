@@ -3,7 +3,7 @@
   <h1>Cerberus Tickets</h1>
   <p><strong>A private support desk for Discord.</strong></p>
   <p>Route requests to the right team, work the queue, and close tickets without putting conversations on the public web.</p>
-  <p><a href="https://cerberustickets.wispbyte.app/">Website</a> · <a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#privacy-and-transcripts">Privacy</a></p>
+  <p><a href="https://cerberustickets.wispbyte.app/">Website</a> · <a href="https://cerberustickets.wispbyte.app/docs/">Documentation</a> · <a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#privacy-and-transcripts">Privacy</a></p>
 </div>
 
 ## What it does
