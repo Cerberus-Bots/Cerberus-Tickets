@@ -7,6 +7,7 @@ const {
 } = require('discord.js');
 const {Store,keyedQueue,transcriptText,snowflake} = require('./state');
 const path = require('node:path');
+const {config:dashboardConfig,createDashboard}=require('./dashboard');
 const P = PermissionsBitField.Flags;
 const opts = {allowedMentions:{parse:[]}};
 const privateReply = {...opts,flags:MessageFlags.Ephemeral};
@@ -28,6 +29,7 @@ const cmd = new SlashCommandBuilder().setName('ticket').setDescription('Cerberus
     .addChannelOption(o=>o.setName('channel').setDescription('Where to post the support panel').addChannelTypes(ChannelType.GuildText).setRequired(true))
     .addChannelOption(o=>o.setName('category').setDescription('Where to group private tickets').addChannelTypes(ChannelType.GuildCategory))
     .addChannelOption(o=>o.setName('logs').setDescription('Private staff-only text channel for transcripts').addChannelTypes(ChannelType.GuildText)))
+  .addSubcommand(s=>s.setName('dashboard').setDescription('Pair with the private staff dashboard (Administrator only)'))
   .addSubcommand(s=>s.setName('status').setDescription('Show the current ticket number, owner and claim'))
   .addSubcommand(s=>s.setName('claim').setDescription('Assign this ticket to yourself (staff)'))
   .addSubcommand(s=>s.setName('release').setDescription('Unassign a claim (claimant or admin)'))
@@ -66,22 +68,27 @@ async function setup(i,store) {
   if (!isAdmin(i)) return failure('Only a server administrator can configure the support desk.');
   const staff=i.options.getRole('staff',true), channel=i.options.getChannel('channel',true);
   const category=i.options.getChannel('category'), log=i.options.getChannel('logs');
-  const bot=i.guild.members.me;
-  if (staff.id===i.guild.id || staff.managed) return failure('Choose a dedicated, non-managed support role, not @everyone.');
+  const msg=await publishPanel(i.guild,store,{staff,channel,category,log});
+  await i.editReply(fail('Support panel posted: '+msg.url+'. Older panels are no longer active.'));
+}
+async function publishPanel(guild,store,{staff,channel,category,log}) {
+  const bot=guild.members.me;
+  if (!bot || !staff || channel?.type!==ChannelType.GuildText || (category && category.type!==ChannelType.GuildCategory)) return failure('Choose an existing staff role, text channel and optional category.');
+  if (staff.id===guild.id || staff.managed) return failure('Choose a dedicated, non-managed support role, not @everyone.');
   if (!bot.permissions.has(botPerms)) return failure('Check the bot’s server permissions: Manage Channels, Manage Roles, View Channel, Send Messages, Read Message History, Embed Links and Attach Files.');
   if (!channel.permissionsFor(bot)?.has([P.ViewChannel,P.SendMessages,P.EmbedLinks])) return failure('I cannot post an embed in that channel.');
   if (category && !category.permissionsFor(bot)?.has([P.ViewChannel,P.ManageChannels])) return failure('I cannot manage channels in that category.');
-  if (log?.id===channel.id || (log && !safeLog(log,i.guild,staff.id,bot))) {
+  if (log?.id===channel.id || (log && !safeLog(log,guild,staff.id,bot))) {
     return failure('Logs must be in a separate staff-only text channel. Explicitly deny View Channel to @everyone and only allow View Channel for the chosen support role and this bot member. The bot also needs Attach Files.');
   }
   const msg=await channel.send(panel());
   try {
     store.change(d=>{
-      const prior=d.guilds[i.guildId];
-      d.guilds[i.guildId]={staff:staff.id,category:category?.id||null,log:log?.id||null,panel:msg.id,next:prior?.next||1};
+      const prior=d.guilds[guild.id];
+      d.guilds[guild.id]={staff:staff.id,channel:channel.id,category:category?.id||null,log:log?.id||null,panel:msg.id,next:prior?.next||1};
     });
   } catch(e) { await msg.delete().catch(()=>{}); throw e; }
-  await i.editReply(fail('Support panel posted: '+msg.url+'. Older panels are no longer active.'));
+  return msg;
 }
 async function showOpen(i,store) {
   const conf=store.data.guilds[i.guildId];
@@ -230,6 +237,51 @@ async function action(i,store,key,confirmations,nonce) {
   }
   return failure('Unknown ticket action.');
 }
+function discordDashboardAdapter(client,store,queue,lockedGuild) {
+  const authorize=async(guildId,userId)=>{
+    if (!client.isReady() || (lockedGuild && guildId!==lockedGuild)) return null;
+    try {
+      const guild=await client.guilds.fetch(guildId);
+      await guild.roles.fetch();
+      const member=await guild.members.fetch({user:userId,force:true,cache:false});
+      return member.permissions.has(P.Administrator)?guild:null;
+    } catch(e) {
+      if ([10004,10007,50001,50013].includes(e.code)) return null;
+      throw e;
+    }
+  };
+  return {
+    authorize,
+    async read(guild) {
+      const [roles,channels]=await Promise.all([guild.roles.fetch(),guild.channels.fetch()]);
+      const all=Object.values(store.data.tickets).filter(t=>t.guild===guild.id && channels.has(t.channel));
+      const conf=store.data.guilds[guild.id];
+      return {
+        guild:{name:guild.name},
+        settings:conf?{staff:conf.staff,channel:conf.channel||null,category:conf.category,log:conf.log}:null,
+        counts:{open:all.length,claimed:all.filter(t=>t.claim).length},
+        tickets:all.sort((a,b)=>b.createdAt-a.createdAt).slice(0,100).map(t=>({number:t.number,topic:types[t.kind]||'Support',openedAt:t.createdAt,claimed:!!t.claim})),
+        roles:[...roles.values()].filter(r=>r.id!==guild.id&&!r.managed).map(r=>({id:r.id,name:r.name})),
+        textChannels:[...channels.values()].filter(c=>c?.type===ChannelType.GuildText&&!store.data.tickets[c.id]).map(c=>({id:c.id,name:c.name})),
+        categories:[...channels.values()].filter(c=>c?.type===ChannelType.GuildCategory).map(c=>({id:c.id,name:c.name})),
+      };
+    },
+    async publish(_guild,binding,choice) {
+      return queue(binding.guildId,async()=>{
+        const guild=await authorize(binding.guildId,binding.userId);
+        if(!guild)throw Object.assign(Error('You no longer have Administrator access.'),{status:403});
+        const [staff,channel,category,log]=await Promise.all([
+          guild.roles.fetch(choice.staff),fetchChannel(guild,choice.channel),
+          choice.category?fetchChannel(guild,choice.category):null,
+          choice.log?fetchChannel(guild,choice.log):null,
+        ]);
+        if ((choice.category&&!category)||(choice.log&&!log)||store.data.tickets[choice.channel]||store.data.tickets[choice.log]) return failure('Choose existing panel and log channels that are not active ticket channels.');
+        const msg=await publishPanel(guild,store,{staff,channel,category,log});
+        return {ok:true,url:msg.url};
+      });
+    },
+  };
+}
 function main() {
   const token=process.env.DISCORD_TOKEN?.trim(), guildId=process.env.DISCORD_GUILD_ID?.trim();
   if (!token) throw Error('Set DISCORD_TOKEN for the separate Cerberus Tickets application.');
@@ -237,11 +289,17 @@ function main() {
   const store=new Store(process.env.TICKET_STATE_FILE||path.resolve('data/tickets.json'));
   const queue=keyedQueue(), confirmations=new Map(), cooldowns=new Map();
   const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.MessageContent],...opts});
+  const settings=dashboardConfig(process.env);
+  const dashboard=settings?createDashboard(settings,discordDashboardAdapter(client,store,queue,guildId)):null;
   client.once(Events.ClientReady, async c=>{
     try {
       // This application is dedicated to this bot and owns these command sets.
       if(guildId) await (await c.guilds.fetch(guildId)).commands.set([cmd]);
       else await c.application.commands.set([cmd]);
+      if(dashboard){
+        dashboard.server.on('error',e=>console.error('[Cerberus Tickets] Dashboard listener error:',e.code||e.name));
+        dashboard.start();
+      }
       console.log('[Cerberus Tickets] Ready as '+c.user.tag+'; /ticket registered '+(guildId?'in the configured server.':'globally.'));
     } catch(e) {
       console.error('[Cerberus Tickets] Command registration failed:',e.code||e.name);
@@ -260,6 +318,12 @@ function main() {
         const [,key,arg,panelId]=(component?i.customId.split(':'):[]);
         const routed=command?i.options.getSubcommand():key;
         if(command&&routed==='setup') return setup(i,store);
+        if(command&&routed==='dashboard'){
+          if(!isAdmin(i))return failure('Only a Discord server administrator can pair with the dashboard.');
+          if(!dashboard?.server.listening)return failure('The dashboard is not enabled by the bot host.');
+          const url=dashboard.pair({guildId:i.guildId,userId:i.user.id});
+          return i.editReply({...fail('Open your [private dashboard pairing link]('+url+'). It expires in 3 minutes, works once, and grants administrative access to this Discord server. Do not share it.'),flags:MessageFlags.SuppressEmbeds});
+        }
         if(i.isModalSubmit()&&routed==='new') return open(i,store,arg,panelId,cooldowns);
         return action(i,store,routed,confirmations,arg);
       });
@@ -276,11 +340,11 @@ function main() {
     }).catch(e=>console.error('[Cerberus Tickets] Ticket cleanup failed:',e.code||e.name));
   });
   client.on(Events.Error,e=>console.error('[Cerberus Tickets] Discord client error:',e.code||e.name));
-  for(const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{client.destroy();});
+  for(const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{dashboard?.stop();client.destroy();});
   return client.login(token);
 }
 if(require.main===module) Promise.resolve().then(main).catch(e=>{
   console.error('[Cerberus Tickets] Startup failed:',e.code||e.message);
   process.exitCode=1;
 });
-module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action};
+module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter};
