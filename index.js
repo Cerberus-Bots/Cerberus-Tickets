@@ -34,9 +34,6 @@ const botPerms = [...writable,P.ManageChannels,P.ManageRoles];
 const cmd = new SlashCommandBuilder().setName('ticket').setDescription('Cerberus Tickets support desk')
   .setDMPermission(false)
   .addSubcommand(s=>s.setName('help').setDescription('Read the private ticket command and workflow guide'))
-  .addSubcommand(s=>s.setName('faq').setDescription('Look up a public Cerberus Tickets or Veyra FAQ')
-    .addStringOption(o=>o.setName('topic').setDescription('Choose a published FAQ topic').setRequired(true)
-      .addChoices(...Object.entries(FAQ_TOPICS).map(([value,{label:name}])=>({value,name})))))
   .addSubcommand(s=>s.setName('check').setDescription('Check a panel and the bot’s permissions (Administrator only)')
     .addStringOption(o=>o.setName('panel').setDescription('Panel slug; omit for default').setMinLength(1).setMaxLength(24)))
   .addSubcommand(s=>s.setName('setup').setDescription('Post a support panel (Administrator only)')
@@ -131,23 +128,12 @@ function showHelp(i) {
   const guide=new EmbedBuilder().setColor(theme).setTitle('🎟️ Cerberus Tickets · Quick guide')
     .setDescription('To open a ticket, choose a topic on your server’s support panel and describe the issue. Members can open one ticket per server. This help is only visible to you.')
     .addFields(
-      {name:'Members',value:'`/ticket help` · This guide\n`/ticket faq` · Look up a published FAQ if enabled\n`/ticket status` · Check priority and assignment\n`/ticket close` · Preview and confirm permanent closure'},
+      {name:'Members',value:'`/ticket help` · This guide\n`/ticket status` · Check priority and assignment\n`/ticket close` · Preview and confirm permanent closure'},
       {name:'Support team',value:'`/ticket queue` · See tickets you can access\n`/ticket claim` / `/ticket release` · Take or release an assignment\n`/ticket priority` / `/ticket transfer` · Triage or hand off\n`/ticket add` / `/ticket remove` · Manage guests\n`/ticket resolve` · Ask the opener to accept closure\n`/ticket export` · Save a snapshot to private logs'},
       {name:'Administrators',value:'`/ticket setup` · Post or replace a panel\n`/ticket panels` · List configured panels\n`/ticket check` · Check the default panel or choose a named panel\n`/ticket dashboard` · Pair if the host has enabled it'},
       {name:'Privacy',value:'Only the opener, staff, invited guests and server admins can see the ticket. New guests can see earlier messages. Never post passwords, tokens or payment details.'},
     );
   return i.editReply({embeds:[guide],...opts});
-}
-async function showFaq(i,origin,lookup=lookupFaq) {
-  if(!origin)return i.editReply(fail('The FAQ is not enabled. Try /ticket help for the local command guide.'));
-  const topic=i.options.getString('topic',true);
-  if(!Object.hasOwn(FAQ_TOPICS,topic))return i.editReply(fail('Choose one of the available FAQ topics.'));
-  const result=await lookup(topic,origin);
-  if(!result)return i.editReply(fail('The public FAQ could not answer right now. Try /ticket help or the project documentation.'));
-  const embed=new EmbedBuilder().setColor(theme).setTitle(FAQ_TOPICS[topic].label).setDescription(result.answer)
-    .setFooter({text:'Published FAQ · No ticket conversation was sent'});
-  if(result.sources.length)embed.addFields({name:'Public documentation',value:result.sources.map((url,index)=>'[Source '+(index+1)+']('+url+')').join('\n')});
-  return i.editReply({embeds:[embed],...opts});
 }
 async function checkReadable(request) {
   try {return await request();}
@@ -488,7 +474,6 @@ function main() {
       await i.deferReply(privateReply);
       if(command&&i.options.getSubcommand()==='help')return await showHelp(i);
       if(command&&i.options.getSubcommand()==='check')return await showCheck(i,store);
-      if(command&&i.options.getSubcommand()==='faq')return await showFaq(i,supportOrigin);
       await queue(i.guildId,async()=>{
         const [,key,arg,panelId]=(component?i.customId.split(':'):[]);
         const routed=command?i.options.getSubcommand():key;
@@ -524,4 +509,4 @@ if(require.main===module) Promise.resolve().then(main).catch(e=>{
   console.error('[Cerberus Tickets] Startup failed:',e.code||e.message);
   process.exitCode=1;
 });
-module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter,priorities,priorityOf,showOpen,showPanels,showHelp,showCheck,showFaq};
+module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter,priorities,priorityOf,showOpen,showPanels,showHelp,showCheck};

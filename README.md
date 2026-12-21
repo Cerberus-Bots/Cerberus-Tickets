@@ -3,7 +3,7 @@
   <h1>Cerberus Tickets</h1>
   <p><strong>A private support desk for Discord.</strong></p>
   <p>Route requests to the right team, work the queue, and close tickets without putting conversations on the public web.</p>
-  <p><a href="https://cerberustickets.wispbyte.app/">Website</a> · <a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#privacy-and-transcripts">Privacy</a></p>
+  <p><a href="https://cerberustickets.wispbyte.app/">Website</a> · <a href="https://cerberustickets.wispbyte.app/docs/">Documentation</a> · <a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#privacy-and-transcripts">Privacy</a></p>
 </div>
 
 ## What it does
@@ -69,7 +69,6 @@ Use `/ticket panels` to find active panels. There can be up to 12 named panels p
 | Command | Who uses it | What it does |
 | --- | --- | --- |
 | `/ticket help` | Anyone in the server | Privately read the workflow and command guide. |
-| `/ticket faq topic:<choice>` | Anyone in the server | Privately look up a published Veyra or Cerberus Tickets answer, if enabled. |
 | `/ticket check [panel:appeals]` | Administrator | Privately verify a panel message, support role, category, logs and relevant bot permissions. |
 | `/ticket setup`, `/ticket panels` | Administrator | Post a panel and list active panels. |
 | `/ticket status` | Opener, staff, invited guests | See the current priority and claim. |
