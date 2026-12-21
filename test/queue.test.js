@@ -19,7 +19,7 @@ test('queue limits the display to ten without undercounting tickets',()=>{
   assert.deepEqual([q.rows.length,q.open,q.unclaimed],[10,14,14]);
 });
 test('non-staff cannot fetch the queue; permitted staff only see viewable live tickets',async()=>{
-  const store={data:{guilds:{[n(1)]:{staff:n(4)}},tickets:{a:make(10,'urgent',20),b:make(11,'high',2),c:make(12,'low',3)}}};
+  const store={data:{guilds:{[n(1)]:{staff:n(4),panel:n(55)}},tickets:{a:make(10,'urgent',20),b:make(11,'high',2),c:make(12,'low',3)}}};
   let fetched=0;
   const replies=[];
   const i={guildId:n(1),member:{},guild:{channels:{fetch:async()=>{

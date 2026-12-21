@@ -36,12 +36,13 @@ function keyedQueue() {
   };
 }
 
-function transcriptText(ticket, rows, truncated = false) {
+function transcriptText(ticket, rows, truncated = false, resolutionReason) {
   const header = [
     'Cerberus Tickets transcript: #' + ticket.number,
     'Opened at ' + new Date(ticket.createdAt).toISOString(),
     'Opened by Discord user ' + ticket.owner,
     'Topic: ' + ticket.kind,
+    ...(resolutionReason ? ['Resolution reason: ' + resolutionReason.split(/\r?\n/).map(line=>line.trim()).join(' ')] : []),
     truncated ? 'Only the newest 500 messages are included.' : 'All retrievable messages are included.',
     'Message content and links are controlled by participants. Do not follow untrusted links.',
     '',

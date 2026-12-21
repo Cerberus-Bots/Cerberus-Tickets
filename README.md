@@ -1,53 +1,107 @@
-# Cerberus Tickets · v1.2.0
+<div align="center">
+  <img src="https://cerberustickets.wispbyte.app/cerberus-tickets-logo.png" width="112" alt="Cerberus Tickets three-headed hound logo">
+  <h1>Cerberus Tickets</h1>
+  <p><strong>A private support desk for Discord.</strong></p>
+  <p>Route requests to the right team, work the queue, and close tickets without putting conversations on the public web.</p>
+  <p><a href="https://cerberustickets.wispbyte.app/">Website</a> · <a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#privacy-and-transcripts">Privacy</a></p>
+</div>
 
-A separate Discord support bot. It does not use Lavalink, Spotify, the Cerberus Music bot token, or a database server. It supports private tickets, assignment, guests, two-step closure and optional staff-only transcripts.
+## What it does
 
-## Set up
+- **Route support:** use different ticket panels for support, appeals, or billing, each with its own team, category, and optional logs.
+- **Keep work moving:** claim or transfer tickets, set priority, or see your private queue with urgent tickets first.
+- **Close with a clear decision:** let the opener accept a staff resolution request or keep the ticket open. Nothing auto-deletes when the request expires.
+- **Keep records private:** export a snapshot while a ticket is open, or save a transcript before deleting it. Both go only to the panel’s configured private log channel.
+- **Optional admin dashboard:** view open-ticket metadata and post the default panel over a verified HTTPS connection. Ticket messages and transcripts are never served by the dashboard.
 
-1. In the [Discord Developer Portal](https://discord.com/developers/applications), make a **new** application named Cerberus Tickets. In **Bot**, enable **Message Content Intent** for full transcripts. Never use the current Cerberus Music token.
-2. Install the new application into the support server with **bot** and **applications.commands** scopes. Give it View Channels, Send Messages, Read Message History, Embed Links, Attach Files, Manage Channels and Manage Roles. **Administrator is not required for the bot.** Ensure these permissions remain available for the bot in the panel, ticket category, and private transcript channel.
-3. On Node.js **22.12+** (a maintained LTS version is recommended), upload the project files, run `npm ci`, and create a private `.env` from `.env.example`. Enter the separate token into the host’s private environment or private .env file, never GitHub, chat or Discord. Optionally set `DISCORD_GUILD_ID` to register commands in one server quickly. Enable Discord Developer Mode to copy its ID. Without it, the command is registered globally.
-4. Run `npm start`. On Wispbyte, use `index.js` as the main file (or `npm start` if the startup UI takes a command); the project needs its npm dependencies installed before startup. Keep the `data/` folder across updates. Do not run two instances against the same state file or start it with your music bot’s token.
-5. As a Discord administrator, run `/ticket setup staff:@Support channel:#support category:Tickets logs:#ticket-logs`. The last two options are optional. Create the role and channels beforehand. Just one panel is active per server; rerunning setup replaces the active panel for future tickets only.
+Cerberus Tickets runs separately from Cerberus Music. No Lavalink, Spotify, or database server is required.
 
-### Ticket flow
+## Quick start
 
-- Use `/ticket queue` as support staff or an administrator in a server text channel. It replies privately with how many tickets you can see are open, unclaimed, or urgent, and shows the highest-priority ten. Inaccessible and deleted channels are excluded.
+### 1. Install the Discord application
 
-- Members select a topic (general support, report an issue, moderation appeal, or billing/account support), then fill in a short private form. Each member can open one ticket at a time per Discord server, with a brief cooldown after opening. Discord administrators can see normal private channels.
-- Use **Claim**, **Release** and **Close request** buttons or `/ticket claim|release|close`. Use `/ticket status` for current ownership. Only staff can claim; the claimant or an administrator can release.
-- `/ticket add member:@Name` and `/ticket remove member:@Name` are staff-only. Adding a guest exposes prior ticket history. A removed guest with independent staff/admin permissions may still have access.
-- Only the opener or staff can close, and the same person must confirm within two minutes. With logging on, archive success is required before deletion; if an archive cannot be sent the channel is left intact. Without logs, closing deletes the ticket without archiving it. Discord administrator actions outside the bot are not intercepted.
+Use a separate app in the [Discord Developer Portal](https://discord.com/developers/applications). Enable **Message Content Intent** on its **Bot** page (this build requests it for transcripts). In **Installation**, choose **Guild Install** with `bot` and `applications.commands`. Use the installation link and **Add to Server**.
 
-### Transcript privacy
+Give the bot **View Channels**, **Send Messages**, **Read Message History**, **Embed Links**, **Attach Files**, **Manage Channels**, and **Manage Roles**. It does not need Administrator. Make sure those permissions still apply in your panel channel, ticket category, and private logs.
 
-Let @everyone explicitly **deny View Channel** in the logs channel; only the chosen staff role and the bot member may have explicit View Channel allows. Make sure the log channel is not your public panel. Administrators inherently retain read access. The bot checks log permissions again before uploading. Transcripts are plain text with up to the 500 newest retrievable messages; they can contain personal details and links. Attachments are linked, not copied. Set an appropriate staff retention practice and remove transcripts you no longer need. Never share secrets in tickets.
+### 2. Run the bot
 
-### Persistence and tests
+Use Node.js 22.12+ (Node.js 24 LTS recommended).
 
-`data/tickets.json` stores setup, open ticket IDs, claims and guests. Back up this file privately, and keep it outside any web root. The optional `TICKET_STATE_FILE` points to a different persistent location. If the file is corrupt, fix or restore it rather than silently losing the records. If you remove a ticket channel manually, the bot removes its record when online or checks it on the opener's next request.
-
-```bash
+```sh
 npm ci
-npm run check
-npm test
+cp .env.example .env
+# Set DISCORD_TOKEN in the private .env, then:
 npm start
 ```
 
-## Optional staff web dashboard
+Set `DISCORD_TOKEN` to the **Cerberus Tickets** token, not the music bot’s token. Do not send it in chat or commit it. Set `DISCORD_GUILD_ID` only if you want commands registered for one server; leaving it blank registers them globally. On Wispbyte, use `index.js` as the main file and Node.js 24.
 
-The web listener is **off by default**; ticket commands continue working without it. The dashboard can show open/claimed counts and the latest 100 open ticket records (number, topic, opening time and claim status), and publish a support panel with a staff role, panel channel, optional category and optional private transcript channel. Publishing uses the same checks and saved settings as `/ticket setup`. This is a one-panel release, not a public dashboard, analytics product, or browser ticket inbox.
+### 3. Post your first panel
 
-1. Choose a verified HTTPS origin that you control. Do not set one on an HTTP-only public hosting plan.
-2. For a same-machine reverse proxy, set `DASHBOARD_ORIGIN=https://tickets.example.com`, `DASHBOARD_PORT=8080` and leave the listener on `127.0.0.1`. Terminate HTTPS at the proxy, forward only the `/dashboard` path and its child paths, preserve the original **Host** and **Origin** headers and serve no shared caches. Do not expose port 8080 publicly. The service does not trust forwarding headers.
-3. To serve native HTTPS directly on a mapped port, set `DASHBOARD_BIND=0.0.0.0` and provide both `DASHBOARD_TLS_CERT` (PEM full chain) and `DASHBOARD_TLS_KEY` (PEM private key). Set `DASHBOARD_ORIGIN` to the exact public browser origin, including its port if not 443. Store TLS files outside a served directory and protect their file permissions. Ensure the mapping supports TLS to the app and produces the exact configured Host; do not use public HTTP between the browser and app. On Wispbyte, set `DASHBOARD_PORT=15299` for the current Cerberus Tickets allocation **only if** the browser-to-app path is verified as HTTPS or there is a verified trusted local HTTPS reverse proxy, with headers preserved. Provider subdomain availability does not by itself verify TLS.
-4. Restart the dedicated bot. As a server Administrator, run `/ticket dashboard` and open the ephemeral pairing link. Click **Open dashboard**. Do not share the link: it is a one-time bearer credential to this server, valid for three minutes. The Discord user’s live Administrator permission is checked when the code is exchanged and on each protected read/write. Closing the bot also invalidates all pairings and 20-minute browser sessions.
-5. Test against a nonproduction Discord server first. Post a panel, open a ticket as a non-staff member and refresh the dashboard. Verify an unrelated server cannot be selected, and removing Administrator rights denies dashboard access. The web UI never serves ticket message bodies or transcripts. Transcripts remain in Discord’s private logs.
+Create a staff role, a panel text channel, and, if wanted, a category and a separate private logs channel. In Discord, as a server Administrator, run:
 
-For **localhost development only**, set `DASHBOARD_LOCAL_DEV=true`, `DASHBOARD_ORIGIN=http://127.0.0.1:8080` and `DASHBOARD_PORT=8080`. The special development cookie is deliberately not marked Secure because this mode is hard restricted to loopback. Do not port-forward this mode; it is only for a browser on the same computer.
+```text
+/ticket setup staff:@Support channel:#support category:Tickets logs:#ticket-logs
+```
 
-### Ticket priority and handoff
+Only `staff` and `channel` are required. Test from a regular member account: open a ticket, confirm an unrelated member cannot see it, then claim and resolve it as staff.
 
-- Support staff can set `/ticket priority level:low|normal|high|urgent`. New tickets and older tickets without a priority show **Normal**.
-- The current claimant or a server administrator can use `/ticket transfer member:@Name` on a claimed ticket. The new claimant must be a human in the same server with the ticket's support role or Administrator access. Handoffs change the assigned staff member, not the member who opened the ticket.
-- `/ticket status` shows the ticket priority and the current claim.
+## Panels
+
+The command above creates the default panel. To keep support and appeals separate, post another panel with its own settings:
+
+```text
+/ticket setup panel:appeals staff:@Moderators channel:#appeals category:Appeals logs:#appeal-logs
+```
+
+Use `/ticket panels` to find active panels. There can be up to 12 named panels plus the default. Use 1–24 lowercase letters, numbers, and hyphens in a panel name; start and end with a letter or number. Reposting the same panel replaces only its old message as the way to open new tickets. Existing ticket channels and their staff assignments are unchanged. Members may have **one open ticket per server** across all panels.
+
+## Commands
+
+| Command | Who uses it | What it does |
+| --- | --- | --- |
+| `/ticket setup`, `/ticket panels` | Administrator | Post a panel and list active panels. |
+| `/ticket status` | Opener, staff, invited guests | See the current priority and claim. |
+| `/ticket queue` | Support staff, Administrator | Privately list open tickets you can see, urgent first. |
+| `/ticket claim`, `/ticket release` | Staff; release by claimant or Administrator | Take or give up an assignment. |
+| `/ticket priority level:urgent` | Staff | Set Low, Normal, High, or Urgent. Older tickets default to Normal. |
+| `/ticket transfer member:@Staff` | Claimant or Administrator | Hand a claimed ticket to another eligible staff member without changing its opener. |
+| `/ticket add member:@Name`, `/ticket remove member:@Name` | Staff | Manage guest access. A new guest can see earlier messages. |
+| `/ticket export` | Staff | Save a transcript snapshot to private logs without closing the ticket. |
+| `/ticket resolve reason:…` | Staff | Ask the opener to close the ticket or keep it open. |
+| `/ticket close` | Opener or staff | Preview immediate, permanent closure. The same person must confirm within two minutes. |
+| `/ticket dashboard` | Administrator | Get a short-lived one-time link if the optional web dashboard is configured. |
+
+A resolution request remains valid for 24 hours. Only the original opener can choose **Close ticket** or **Keep open**. If they do not answer, it expires without closing anything.
+
+## Privacy and transcripts
+
+- Ticket channels are visible to the opener, panel staff, any added guests, and Discord administrators. Only add guests who need to read the thread.
+- For transcripts, explicitly **deny View Channel to @everyone** in the separate logs channel. Only allow the chosen staff role and the bot as explicit overrides. Discord Administrators retain their normal access. The bot rechecks log permissions before uploading a file.
+- A transcript can contain up to the newest 500 messages. Attachments are **linked**, not copied. If configured archiving fails, the bot does not delete the ticket. With no logs channel, a confirmed close deletes without a transcript.
+- The web dashboard does not read ticket messages or transcripts. Do not enter credentials or payment details into tickets, and set a retention policy for staff logs.
+
+## Optional web dashboard
+
+The web dashboard is **off by default**. The public Cerberus Tickets site is a guide, not the dashboard. Once enabled, the dashboard can show open/claimed totals and the latest 100 open tickets for the paired server, and publish the **default** support panel. Create and manage additional named panels from Discord.
+
+1. Set `DASHBOARD_ORIGIN` to the exact verified HTTPS origin, without a path. For a private same-machine HTTPS reverse proxy, leave `DASHBOARD_BIND=127.0.0.1` and set `DASHBOARD_PORT` to the internal port. Preserve the browser’s Host and Origin and forward `/dashboard` and its child paths. Do not publicly expose the internal port.
+2. For native public TLS, set `DASHBOARD_BIND=0.0.0.0` with both `DASHBOARD_TLS_CERT` and `DASHBOARD_TLS_KEY`. Keep TLS files private. A hosting subdomain alone does not prove that traffic to the application is secure. Do not enable public HTTP or relax the Host/Origin checks.
+3. Restart and run `/ticket dashboard` as a Discord server Administrator. Use the link once within three minutes; never share it. Sessions expire after 20 minutes, and current Administrator permission is checked on every protected request. Restarting invalidates sessions and pairing links.
+
+For local-only development, see `.env.example`; the development listener is restricted to loopback.
+
+## Back up and upgrade
+
+Stop the bot before replacing its files if your host does not roll updates atomically. Keep the private `.env` and `data/tickets.json` (or the file named by `TICKET_STATE_FILE`). Back them up securely and never run two instances against the same state file. Existing v1.2 panels and tickets carry forward; no database migration is required.
+
+```sh
+npm ci
+npm run check
+npm test
+```
+
+If `/ticket` is missing, check **Server Settings → Integrations** and confirm you installed the app **to the server**. Try a regular server text channel as an admin, not a DM. Check the host console for the logged-in bot name and command registration, but never post your token.
+
+<sub>Workflow inspiration: <a href="https://docs.tickets.bot/dashboard/ticket-panels">Tickets panels</a>, <a href="https://docs.tickets.bot/features/close-requests">Tickets close requests</a>, <a href="https://ticketsbot.org/docs/dashboard/panels">TicketBot panel management</a>, <a href="https://docs.tickettool.xyz/">Ticket Tool’s support workflow</a>, and <a href="https://top.gg/tag/ticket-bot">the broader top.gg ticket-bot category</a>. Cerberus Tickets is independent of these projects.</sub>

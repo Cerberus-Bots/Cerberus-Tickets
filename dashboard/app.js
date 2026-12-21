@@ -72,7 +72,7 @@ $('settings').addEventListener('submit',e=>{
     if(link.origin==='https://discord.com'&&link.pathname.startsWith('/channels/')){
       $('panel-link').href=link.href;$('panel-link').hidden=false;
     }
-    notice('Panel published. Older panels no longer accept new tickets.');
+    notice('Default panel published. Only its previous message has been replaced.');
   });
 });
 $('refresh').addEventListener('click',()=>doWork(async()=>{await load(true);notice('Ticket activity refreshed.');}));
