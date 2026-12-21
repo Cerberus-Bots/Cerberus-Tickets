@@ -11,6 +11,7 @@ const {MAX_NAMED_PANELS,validSlug,panelEntries,panelByMessage,mayAddPanel,savePa
 const {randomUUID}=require('node:crypto');
 const RESOLUTION_MS=24*60*60*1000;
 const {showQueue}=require('./ticket-queue');
+const {FAQ_TOPICS,faqOrigin,lookupFaq}=require('./ticket-faq');
 const {exportTranscript}=require('./ticket-export');
 const {version}=require('./package.json');
 const {config:dashboardConfig,createDashboard}=require('./dashboard');
@@ -444,6 +445,9 @@ function main() {
   const queue=keyedQueue(), confirmations=new Map(), cooldowns=new Map();
   const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.MessageContent],...opts});
   const settings=dashboardConfig(process.env);
+  let supportOrigin=null;
+  try {supportOrigin=faqOrigin(process.env.VEYRA_SUPPORT_ORIGIN);}
+  catch(e) {console.error('[Cerberus Tickets] Public FAQ disabled:',e.message);}
   const dashboard=settings?createDashboard(settings,discordDashboardAdapter(client,store,queue,guildId)):null;
   client.once(Events.ClientReady, async c=>{
     try {
