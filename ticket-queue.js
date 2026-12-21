@@ -1,6 +1,7 @@
 'use strict';
 
 const { ChannelType, PermissionsBitField } = require('discord.js');
+const {panelEntries}=require('./panels');
 const priorities = Object.freeze({urgent:0, high:1, normal:2, low:3});
 const normalize = value => Object.hasOwn(priorities,value) ? value : 'normal';
 const title = value => value[0].toUpperCase() + value.slice(1);
@@ -22,7 +23,7 @@ function summarize(tickets, guildId, canView) {
 async function showQueue(i,store,{isAdmin,isStaff}) {
   const conf=store.data.guilds[i.guildId];
   const respond=content=>i.editReply({content,allowedMentions:{parse:[]}});
-  if(!isAdmin(i) && (!conf || !isStaff(i,conf))) return respond('Only the server’s support staff and administrators can see the queue.');
+  if(!isAdmin(i) && !panelEntries(conf).some(([,panel])=>isStaff(i,panel))) return respond('Only the server’s support staff and administrators can see the queue.');
   const channels=await i.guild.channels.fetch();
   const result=summarize(store.data.tickets,i.guildId,channelId=>{
     const channel=channels.get(channelId);
