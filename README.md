@@ -1,10 +1,12 @@
 <div align="center">
-  <img src="https://cerberustickets.wispbyte.app/cerberus-tickets-logo.png" width="112" alt="Cerberus Tickets three-headed hound logo">
+  <img src="docs/cerberus-tickets-logo.png" width="112" alt="Cerberus Tickets three-headed hound logo">
   <h1>Cerberus Tickets</h1>
   <p><strong>A private support desk for Discord.</strong></p>
   <p>Route requests to the right team, work the queue, and close tickets without putting conversations on the public web.</p>
-  <p><a href="https://cerberustickets.wispbyte.app/">Website</a> · <a href="https://cerberustickets.wispbyte.app/docs/">Documentation</a> · <a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#privacy-and-transcripts">Privacy</a></p>
+  <p><a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#privacy-and-transcripts">Privacy</a> · <a href="docs/support-launch.md">Support launch checklist</a></p>
 </div>
+
+This README is the current public installation and command guide. Use these repository links while the separate hosted guide is unavailable.
 
 ## What it does
 
@@ -100,7 +102,7 @@ The opt-in FAQ integration uses the shared npm client from [Veyra Public Support
 
 ## Optional web dashboard
 
-The web dashboard is **off by default**. The public Cerberus Tickets site is a guide, not the dashboard. Once enabled, the dashboard can show open/claimed totals and the latest 100 open tickets for the paired server, and publish the **default** support panel. Create and manage additional named panels from Discord.
+The web dashboard is **off by default**. This public guide is not the dashboard. Once enabled, the dashboard can show open/claimed totals and the latest 100 open tickets for the paired server, and publish the **default** support panel. Create and manage additional named panels from Discord.
 
 1. Set `DASHBOARD_ORIGIN` to the exact verified HTTPS origin, without a path. For a private same-machine HTTPS reverse proxy, leave `DASHBOARD_BIND=127.0.0.1` and set `DASHBOARD_PORT` to the internal port. Preserve the browser’s Host and Origin and forward `/dashboard` and its child paths. Do not publicly expose the internal port.
 2. For native public TLS, set `DASHBOARD_BIND=0.0.0.0` with both `DASHBOARD_TLS_CERT` and `DASHBOARD_TLS_KEY`. Keep TLS files private. A hosting subdomain alone does not prove that traffic to the application is secure. Do not enable public HTTP or relax the Host/Origin checks.
