@@ -1,7 +1,8 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {cmd,showFaq}=require('../index');
+const {cmd,showFaq,routeFaq}=require('../index');
+const {MessageFlags}=require('discord.js');
 const {FAQ_TOPICS,faqOrigin,lookupFaq}=require('../ticket-faq');
 const origin='https://support.veyra.example';
 const topic='open-ticket';
@@ -78,4 +79,31 @@ test('FAQ Discord handler only hands the chosen public topic to transport',async
   });
   assert.deepEqual(replies[1].allowedMentions,{parse:[]});
   assert.match(replies[1].embeds[0].toJSON().fields[0].value,/#commands/);
+});
+
+test('FAQ routing defers privately and does not handle other commands',async()=>{
+  const calls=[];
+  let subcommand='help', chosen=topic;
+  const i={isChatInputCommand:()=>true,commandName:'ticket',
+    options:{getSubcommand:()=>subcommand,getString:(name,required)=>{assert.equal(name,'topic');assert.equal(required,true);return chosen;}},
+    deferReply:async r=>calls.push(['defer',r]),editReply:async r=>calls.push(['edit',r]),
+    get guild(){assert.fail('Do not access guild data');},get user(){assert.fail('Do not access user data');},get channel(){assert.fail('Do not access channel data');}};
+  const lookup=async (...args)=>{calls.push(['lookup',args]);return {answer:'Public help text.',sources:[allowed]};};
+  assert.equal(await routeFaq(i,origin,lookup),false);
+  assert.deepEqual(calls,[]);
+  subcommand='faq';
+  assert.equal(await routeFaq(i,origin,lookup),true);
+  assert.deepEqual(calls.map(x=>x[0]),['defer','lookup','edit']);
+  assert.equal(calls[0][1].flags,MessageFlags.Ephemeral);
+  assert.deepEqual(calls[0][1].allowedMentions,{parse:[]});
+  assert.deepEqual(calls[1][1],[topic,origin]);
+  calls.length=0;
+  chosen='constructor';
+  assert.equal(await routeFaq(i,origin,()=>assert.fail('Invalid topic must not call the API')),true);
+  assert.deepEqual(calls.map(x=>x[0]),['defer','edit']);
+  assert.match(calls[1][1].content,/listed public FAQ topics/);
+  calls.length=0;
+  chosen=topic;
+  assert.equal(await routeFaq(i,origin,async()=>{throw Error('provider down');}),true);
+  assert.match(calls[1][1].content,/temporarily unavailable/);
 });
