@@ -21,7 +21,7 @@ Roles: Admin, Support, and optional opt-in announcement roles for each bot. Do n
 - **Short:** Private Discord tickets with staff queues, multiple panels, priorities, and optional transcripts.
 - **Long:** Cerberus Tickets gives your Discord server a private support desk. Create separate panels for support, billing, and appeals. Staff can claim, prioritize, and transfer cases; members can approve resolution without losing their ticket unexpectedly. Optional transcripts go to a private channel you control. Start with `/ticket help`, then post a panel with `/ticket setup` as a server admin. Dashboard access is not yet publicly available.
 - **Reviewer notes:** Use `/ticket help` to inspect the bot, then `/ticket setup` with a staff role and text channel. Opening tickets needs Manage Channels and Manage Roles, plus normal text and file permissions. The bot never needs Administrator.
-- **Website:** https://cerberustickets.wispbyte.app/#commands
+- **Public command guide:** https://github.com/Cerberus-Bots/Cerberus-Tickets#commands (use this verified repository link while the hosted guide is unavailable).
 
 ### Cerberus Music
 - **Short:** A Discord music bot with playback controls, queue tools, and saved playlists.
