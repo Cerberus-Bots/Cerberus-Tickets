@@ -13,8 +13,15 @@ const ORIGIN='https://tickets.example.test', HOST='tickets.example.test';
 async function fixture(t){
   let allowed=true, now=Date.now();
   const seen=[], commits=[];
-  let authorized, waitingPublish;
+  let authorized, waitingPublish, waitingRead;
   const nextAuthorization=()=>new Promise(resolve=>{authorized=resolve;});
+  const pauseRead=()=>{
+    let entered, finish;
+    const started=new Promise(resolve=>{entered=resolve;});
+    const wait=new Promise(resolve=>{finish=resolve;});
+    waitingRead={entered,wait};
+    return {started,finish};
+  };
   const pausePublish=()=>{
     let entered, finish;
     const started=new Promise(resolve=>{entered=resolve;});
@@ -28,7 +35,15 @@ async function fixture(t){
       if(authorized){authorized();authorized=null;}
       return allowed?{id:guildId}:null;
     },
-    read:async(guild)=>({guild:{name:guild.id},tickets:[{number:1,topic:'Appeal',claimed:false,openedAt:now}]}),
+    read:async(guild)=>{
+      if(waitingRead){
+        const gate=waitingRead;
+        waitingRead=null;
+        gate.entered();
+        await gate.wait;
+      }
+      return {guild:{name:guild.id},tickets:[{number:1,topic:'Appeal',claimed:false,openedAt:now}]};
+    },
     publish:async(guild,binding,values,assertSession)=>{
       if(waitingPublish){
         const gate=waitingPublish;
@@ -73,7 +88,7 @@ async function fixture(t){
     return {authorized,finish:()=>req.end(json.slice(1)),response};
   };
   const pair=()=>new URLSearchParams(new URL(dash.pair({guildId:A,userId:U})).hash.slice(1)).get('pair');
-  return {pair,request,partialPublish,pausePublish,seen,commits,revoke:()=>{allowed=false;},advance:ms=>{now+=ms;}};
+  return {pair,request,partialPublish,pausePublish,pauseRead,seen,commits,revoke:()=>{allowed=false;},advance:ms=>{now+=ms;}};
 }
 test('production HTTPS is mandatory and a public bind requires native TLS',()=>{
   assert.equal(config({}),null);
@@ -165,6 +180,29 @@ test('logout cancels a publish waiting on the adapter before mutation',{timeout:
   }finally{gate.finish();}
   assert.equal((await response).status,401);
   assert.equal(x.commits.length,0);
+});
+test('state response does not disclose metadata after session invalidation during a read',async t=>{
+  for(const invalidate of ['logout','expiry','replacement']){
+    await t.test(invalidate,{timeout:3000},async t=>{
+      const x=await fixture(t);
+      const paired=await x.request('/api/pair',{method:'POST',body:{code:x.pair()}});
+      const cookie=paired.headers['set-cookie'][0].split(';')[0];
+      const {body:{csrf}}=await x.request('/api/state',{cookie});
+      const gate=x.pauseRead();
+      const pending=x.request('/api/state',{cookie});
+      await gate.started;
+      try{
+        if(invalidate==='logout')assert.equal((await x.request('/api/logout',{method:'POST',body:{},cookie,csrf})).status,200);
+        else if(invalidate==='replacement')assert.equal((await x.request('/api/pair',{method:'POST',body:{code:x.pair()},cookie})).status,200);
+        else x.advance(20*60*1000+1);
+      }finally{gate.finish();}
+      const response=await pending;
+      assert.equal(response.status,401);
+      assert.equal(response.body.tickets,undefined);
+      assert.equal(response.body.guild,undefined);
+      assert.equal(response.body.csrf,undefined);
+    });
+  }
 });
 test('Discord adapter reads only bound metadata and publishes using the existing panel writer',async()=>{
   const perms=new PermissionsBitField(PermissionsBitField.Flags.Administrator);
