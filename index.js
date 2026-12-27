@@ -448,8 +448,9 @@ function discordDashboardAdapter(client,store,queue,lockedGuild) {
         categories:[...channels.values()].filter(c=>c?.type===ChannelType.GuildCategory).map(c=>({id:c.id,name:c.name})),
       };
     },
-    async publish(_guild,binding,choice) {
+    async publish(_guild,binding,choice,assertSession) {
       return queue(binding.guildId,async()=>{
+        assertSession();
         const guild=await authorize(binding.guildId,binding.userId);
         if(!guild)throw Object.assign(Error('You no longer have Administrator access.'),{status:403});
         const [staff,channel,category,log]=await Promise.all([
@@ -458,6 +459,9 @@ function discordDashboardAdapter(client,store,queue,lockedGuild) {
           choice.log?fetchChannel(guild,choice.log):null,
         ]);
         if ((choice.category&&!category)||(choice.log&&!log)||store.data.tickets[choice.channel]||store.data.tickets[choice.log]) return failure('Choose existing panel and log channels that are not active ticket channels.');
+        // No await between this check and publishPanel's call to send().
+        // Logout after send has started cannot cancel that Discord operation.
+        assertSession();
         const msg=await publishPanel(guild,store,{staff,channel,category,log});
         return {ok:true,url:msg.url};
       });

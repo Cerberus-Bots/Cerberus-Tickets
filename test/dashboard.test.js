@@ -13,35 +13,67 @@ const ORIGIN='https://tickets.example.test', HOST='tickets.example.test';
 async function fixture(t){
   let allowed=true, now=Date.now();
   const seen=[], commits=[];
+  let authorized, waitingPublish;
+  const nextAuthorization=()=>new Promise(resolve=>{authorized=resolve;});
+  const pausePublish=()=>{
+    let entered, finish;
+    const started=new Promise(resolve=>{entered=resolve;});
+    const wait=new Promise(resolve=>{finish=resolve;});
+    waitingPublish={entered,wait};
+    return {started,finish};
+  };
   const dash=createDashboard({origin:ORIGIN,host:HOST,dev:false},{
     authorize:async(guildId,userId)=>{
       seen.push([guildId,userId]);
+      if(authorized){authorized();authorized=null;}
       return allowed?{id:guildId}:null;
     },
     read:async(guild)=>({guild:{name:guild.id},tickets:[{number:1,topic:'Appeal',claimed:false,openedAt:now}]}),
-    publish:async(guild,binding,values)=>{
+    publish:async(guild,binding,values,assertSession)=>{
+      if(waitingPublish){
+        const gate=waitingPublish;
+        waitingPublish=null;
+        gate.entered();
+        await gate.wait;
+      }
+      assertSession?.();
       commits.push({guild,binding,values});
       return {ok:true,url:'https://discord.com/channels/'+guild.id+'/'+values.channel+'/message'};
     },
   },()=>now);
   dash.server.listen(0,'127.0.0.1');await once(dash.server,'listening');
   t.after(()=>dash.stop());
-  const request=(route,{method='GET',body,cookie,origin=ORIGIN,csrf,site='same-origin',host=HOST}={})=>new Promise((resolve,reject)=>{
-    const headers={Host:host,Origin:origin,'Sec-Fetch-Site':site};
-    if(body!==undefined) headers['Content-Type']='application/json';
-    if(cookie)headers.Cookie=cookie;
-    if(csrf)headers['X-CT-CSRF']=csrf;
-    const req=http.request({host:'127.0.0.1',port:dash.server.address().port,path:'/dashboard'+route,method,headers},res=>{
-      let chunks='';
-      res.setEncoding('utf8');
-      res.on('data',c=>{chunks+=c;});
-      res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,text:chunks,body:res.headers['content-type']?.includes('application/json')?JSON.parse(chunks):undefined}));
+  const beginRequest=(route,{method='GET',body,cookie,origin=ORIGIN,csrf,site='same-origin',host=HOST}={})=>{
+    let req;
+    const response=new Promise((resolve,reject)=>{
+      const headers={Host:host,Origin:origin,'Sec-Fetch-Site':site};
+      if(body!==undefined) headers['Content-Type']='application/json';
+      if(cookie)headers.Cookie=cookie;
+      if(csrf)headers['X-CT-CSRF']=csrf;
+      req=http.request({host:'127.0.0.1',port:dash.server.address().port,path:'/dashboard'+route,method,headers},res=>{
+        let chunks='';
+        res.setEncoding('utf8');
+        res.on('data',c=>{chunks+=c;});
+        res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,text:chunks,body:res.headers['content-type']?.includes('application/json')?JSON.parse(chunks):undefined}));
+      });
+      req.on('error',reject);
     });
-    req.on('error',reject);
-    req.end(body!==undefined?JSON.stringify(body):undefined);
-  });
+    return {req,response};
+  };
+  const request=(route,opts={})=>{
+    const {req,response}=beginRequest(route,opts);
+    req.end(opts.body!==undefined?JSON.stringify(opts.body):undefined);
+    return response;
+  };
+  const partialPublish=({cookie,csrf},body)=>{
+    const authorized=nextAuthorization();
+    const {req,response}=beginRequest('/api/publish',{method:'POST',body,cookie,csrf});
+    const json=JSON.stringify(body);
+    req.write(json.slice(0,1));
+    return {authorized,finish:()=>req.end(json.slice(1)),response};
+  };
   const pair=()=>new URLSearchParams(new URL(dash.pair({guildId:A,userId:U})).hash.slice(1)).get('pair');
-  return {pair,request,seen,commits,revoke:()=>{allowed=false;},advance:ms=>{now+=ms;}};
+  return {pair,request,partialPublish,pausePublish,seen,commits,revoke:()=>{allowed=false;},advance:ms=>{now+=ms;}};
 }
 test('production HTTPS is mandatory and a public bind requires native TLS',()=>{
   assert.equal(config({}),null);
@@ -101,6 +133,39 @@ test('expiry, logout, host checks and pairing revocation',async t=>{
   x.advance(1201000);
   assert.equal((await x.request('/api/state',{cookie:cookie2})).status,401);
 });
+test('a delayed publish cannot use a logged-out or expired session',async t=>{
+  for(const invalidate of ['logout','expiry']){
+    await t.test(invalidate,{timeout:3000},async t=>{
+      const x=await fixture(t);
+      const paired=await x.request('/api/pair',{method:'POST',body:{code:x.pair()}});
+      const cookie=paired.headers['set-cookie'][0].split(';')[0];
+      const {body:{csrf}}=await x.request('/api/state',{cookie});
+      const publish=x.partialPublish({cookie,csrf},{staff:STAFF,channel:CHANNEL});
+      await publish.authorized;
+      try{
+        if(invalidate==='logout')assert.equal((await x.request('/api/logout',{method:'POST',body:{},cookie,csrf})).status,200);
+        else x.advance(20*60*1000+1);
+      }finally{publish.finish();}
+      const result=await publish.response;
+      assert.equal(result.status,401);
+      assert.equal(x.commits.length,0);
+    });
+  }
+});
+test('logout cancels a publish waiting on the adapter before mutation',{timeout:3000},async t=>{
+  const x=await fixture(t);
+  const paired=await x.request('/api/pair',{method:'POST',body:{code:x.pair()}});
+  const cookie=paired.headers['set-cookie'][0].split(';')[0];
+  const {body:{csrf}}=await x.request('/api/state',{cookie});
+  const gate=x.pausePublish();
+  const response=x.request('/api/publish',{method:'POST',body:{staff:STAFF,channel:CHANNEL},cookie,csrf});
+  await gate.started;
+  try{
+    assert.equal((await x.request('/api/logout',{method:'POST',body:{},cookie,csrf})).status,200);
+  }finally{gate.finish();}
+  assert.equal((await response).status,401);
+  assert.equal(x.commits.length,0);
+});
 test('Discord adapter reads only bound metadata and publishes using the existing panel writer',async()=>{
   const perms=new PermissionsBitField(PermissionsBitField.Flags.Administrator);
   const bot={id:BOT,permissions:perms};
@@ -125,9 +190,15 @@ test('Discord adapter reads only bound metadata and publishes using the existing
   assert.equal(info.counts.open,1); assert.equal(info.tickets[0].number,9);
   assert.ok(!JSON.stringify(info).includes('never show'));
   assert.ok(!JSON.stringify(info).includes('private test ticket'));
-  await assert.rejects(adapter.publish(scope,{guildId:A,userId:U},{staff:STAFF,channel:OTHER,category:null,log:null}),/not active ticket channels/);
+  await assert.rejects(adapter.publish(scope,{guildId:A,userId:U},{staff:STAFF,channel:OTHER,category:null,log:null},()=>{}),/not active ticket channels/);
   await assert.rejects(publishPanel(guild,store,{staff,channel:ch,category:null,log:ticketChannel}),/staff-only/);
-  const result=await adapter.publish(scope,{guildId:A,userId:U},{staff:STAFF,channel:CHANNEL,category:null,log:null});
+  let guardChecks=0;
+  await assert.rejects(adapter.publish(scope,{guildId:A,userId:U},{staff:STAFF,channel:CHANNEL,category:null,log:null},()=>{
+    if(++guardChecks===2)throw Object.assign(Error('Session expired'),{status:401});
+  }),/Session expired/);
+  assert.equal(posted,0);
+  assert.equal(store.data.guilds[A].panel,undefined);
+  const result=await adapter.publish(scope,{guildId:A,userId:U},{staff:STAFF,channel:CHANNEL,category:null,log:null},()=>{});
   assert.equal(result.ok,true);assert.equal(posted,1);
   assert.equal(store.data.guilds[A].next,10);
   assert.equal(store.data.guilds[A].panel,'panel-new');

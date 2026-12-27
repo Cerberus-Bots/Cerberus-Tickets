@@ -136,7 +136,10 @@ function createDashboard(settings,adapter,clock=Date.now) {
         return json(200,{ok:true});
       }
       const sid=cookieValue(req,cookieName), binding=sid&&sessions.get(sid);
-      if(!binding||binding.expires<=now)throw fault(401,'Pair with /ticket dashboard.');
+      const assertSession=()=>{
+        if(!binding||sessions.get(sid)!==binding||binding.expires<=clock())throw fault(401,'Pair with /ticket dashboard.');
+      };
+      assertSession();
       if(method==='POST'&&!eq(binding.csrf,req.headers['x-ct-csrf']))throw fault(403,'Invalid dashboard request token.');
       if(route===root+'/api/logout'&&method==='POST'){
         sessions.delete(sid);
@@ -149,8 +152,11 @@ function createDashboard(settings,adapter,clock=Date.now) {
       if(route.endsWith('/state'))return json(200,{...(await adapter.read(guild,binding)),csrf:binding.csrf});
       limit(hits,'publish:'+binding.guildId+':'+binding.userId,5,60*1000,now);
       const body=await readJSON(req);
+      // Reading a request body and waiting in the Discord queue can outlive
+      // a session. Pass a guard to the adapter for the final mutation boundary.
+      assertSession();
       if(!validID(body.staff)||!validID(body.channel)||!(body.category==null||validID(body.category))||!(body.log==null||validID(body.log))||Object.keys(body).some(k=>!['staff','channel','category','log'].includes(k)))throw fault(400,'Choose valid roles and channels from the current server.');
-      const result=await adapter.publish(guild,binding,{staff:body.staff,channel:body.channel,category:body.category||null,log:body.log||null});
+      const result=await adapter.publish(guild,binding,{staff:body.staff,channel:body.channel,category:body.category||null,log:body.log||null},assertSession);
       return json(200,result);
     }catch(err){
       if(res.headersSent){res.end();return;}
