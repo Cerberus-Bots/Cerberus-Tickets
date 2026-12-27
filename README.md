@@ -100,7 +100,7 @@ A resolution request remains valid for 24 hours. Only the original opener can ch
 
 The FAQ is **off by default**. To enable it, set `VEYRA_SUPPORT_ORIGIN` on the bot host to the verified public HTTPS origin of your [Veyra Public Support API](https://github.com/lowtidecoder/veyra-api) installation, without a path, then restart. The bot calls `POST /v1/lookup` only with a hard-coded public question matching the chosen topic. Discord replies privately; the API never receives Discord IDs, ticket contents, transcripts, or free-form input. It cannot watch or train on conversations. A bad configuration disables only the FAQ; if the API is unavailable, the bot still serves `/ticket help` and all core ticket commands.
 
-The opt-in FAQ integration uses the shared npm client from [Veyra Public Support API](https://github.com/lowtidecoder/veyra-api/tree/main/sdk). The lockfile pins an immutable GitHub package with an integrity hash until a registry version is available. No API base URL is configured by default.
+The opt-in FAQ integration uses the shared npm client from [Veyra Public Support API](https://github.com/lowtidecoder/veyra-api/tree/main/sdk). The lockfile pins the exact published [npm package](https://www.npmjs.com/package/@lowtidecoder/veyra-support/v/1.0.0) with its integrity hash. All dependencies resolve through the official npm registry, including on hosts that reject remote tarball URLs. No API base URL is configured by default.
 
 ## Optional web dashboard
 
