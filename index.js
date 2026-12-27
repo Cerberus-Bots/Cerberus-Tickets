@@ -21,6 +21,7 @@ const privateReply = {...opts,flags:MessageFlags.Ephemeral};
 const fail = content => ({content,...opts});
 const types = {support:'General support',report:'Report an issue',appeal:'Moderation appeal',billing:'Billing or account support'};
 const theme = 0x7b5cfa;
+const website = 'https://cerberus-tickets.pages.dev/';
 const priorities = Object.freeze({low:'Low',normal:'Normal',high:'High',urgent:'Urgent'});
 const priorityOf = t => Object.hasOwn(priorities,t.priority)?t.priority:'normal';
 const controls = new ActionRowBuilder().addComponents(
@@ -128,7 +129,7 @@ async function showPanels(i,store) {
   return i.editReply({...fail('**Configured ticket panels**\n'+rows.join('\n')),flags:MessageFlags.SuppressEmbeds});
 }
 function showHelp(i) {
-  const guide=new EmbedBuilder().setColor(theme).setTitle('🎟️ Cerberus Tickets · Quick guide')
+  const guide=new EmbedBuilder().setColor(theme).setTitle('🎟️ Cerberus Tickets · Quick guide').setURL(website)
     .setDescription('To open a ticket, choose a topic on your server’s support panel and describe the issue. Members can open one ticket per server. This help is only visible to you.')
     .addFields(
       {name:'Members',value:'`/ticket help` · This guide\n`/ticket faq` · Optional public FAQ\n`/ticket status` · Check priority and assignment\n`/ticket close` · Preview and confirm permanent closure'},
@@ -136,7 +137,9 @@ function showHelp(i) {
       {name:'Administrators',value:'`/ticket setup` · Post or replace a panel\n`/ticket panels` · List configured panels\n`/ticket check` · Check the default panel or choose a named panel\n`/ticket dashboard` · Pair if the host has enabled it'},
       {name:'Privacy',value:'Only the opener, staff, invited guests and server admins can see the ticket. New guests can see earlier messages. Never post passwords, tokens or payment details.'},
     );
-  return i.editReply({embeds:[guide],...opts});
+  return i.editReply({embeds:[guide],components:[new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setLabel('Cerberus Tickets website').setStyle(ButtonStyle.Link).setURL(website)
+  )],...opts});
 }
 // The FAQ uses no ticket or member data and does not change the server.
 async function showFaq(i,origin,lookup=lookupFaq) {
