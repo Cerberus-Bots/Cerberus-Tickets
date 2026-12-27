@@ -149,7 +149,14 @@ function createDashboard(settings,adapter,clock=Date.now) {
       if(!(route===root+'/api/state'&&method==='GET')&&!(route===root+'/api/publish'&&method==='POST'))throw fault(404,'Page not found.');
       limit(hits,'session:'+sid,40,60*1000,now);
       const guild=await live(binding);
-      if(route.endsWith('/state'))return json(200,{...(await adapter.read(guild,binding)),csrf:binding.csrf});
+      if(route.endsWith('/state')) {
+        // Authorization and metadata retrieval can outlive logout, expiry or
+        // session replacement. Do not return staff data for a revoked session.
+        assertSession();
+        const metadata=await adapter.read(guild,binding);
+        assertSession();
+        return json(200,{...metadata,csrf:binding.csrf});
+      }
       limit(hits,'publish:'+binding.guildId+':'+binding.userId,5,60*1000,now);
       const body=await readJSON(req);
       // Reading a request body and waiting in the Discord queue can outlive
