@@ -3,10 +3,10 @@
   <h1>Cerberus Tickets</h1>
   <p><strong>A private support desk for Discord.</strong></p>
   <p>Route requests to the right team, work the queue, and close tickets without putting conversations on the public web.</p>
-  <p><a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#privacy-and-transcripts">Privacy</a> · <a href="docs/support-launch.md">Support launch checklist</a></p>
+  <p><a href="#quick-start">Quick start</a> · <a href="#commands">Commands</a> · <a href="#privacy-and-transcripts">Privacy</a> · <a href="docs/support-launch.md">Support launch checklist</a> · <a href="https://cerberus-tickets.pages.dev/">Official website</a></p>
 </div>
 
-This README is the current public installation and command guide. Use these repository links while the separate hosted guide is unavailable.
+This README is the public installation and command guide. Visit the [Cerberus Tickets website](https://cerberus-tickets.pages.dev/) for product information; the private admin dashboard is separate and off by default.
 
 ## What it does
 
@@ -31,6 +31,8 @@ Give the bot **View Channels**, **Send Messages**, **Read Message History**, **E
 Use Node.js 22.12+ (Node.js 24 LTS recommended).
 
 ```sh
+git clone https://github.com/Cerberus-Bots/Cerberus-Tickets.git
+cd Cerberus-Tickets
 npm ci
 cp .env.example .env
 # Set DISCORD_TOKEN in the private .env, then:

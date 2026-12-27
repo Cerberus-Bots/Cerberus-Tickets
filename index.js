@@ -20,7 +20,8 @@ const opts = {allowedMentions:{parse:[]}};
 const privateReply = {...opts,flags:MessageFlags.Ephemeral};
 const fail = content => ({content,...opts});
 const types = {support:'General support',report:'Report an issue',appeal:'Moderation appeal',billing:'Billing or account support'};
-const theme = 0x7b5cfa;
+// Profile-matched lantern, teal and mint accents; keep ticket behavior unchanged.
+const theme = Object.freeze({desk:0x66e8c8,guide:0xf2cf87,ticket:0x9af5d7,faq:0x66e8c8});
 const website = 'https://cerberus-tickets.pages.dev/';
 const priorities = Object.freeze({low:'Low',normal:'Normal',high:'High',urgent:'Urgent'});
 const priorityOf = t => Object.hasOwn(priorities,t.priority)?t.priority:'normal';
@@ -68,8 +69,8 @@ const cmd = new SlashCommandBuilder().setName('ticket').setDescription('Cerberus
 const helpCmd = new SlashCommandBuilder().setName('help').setDescription('Read the private ticket command and workflow guide').setDMPermission(false);
 function panel(slug='default') {
   return {
-    embeds:[new EmbedBuilder().setColor(theme).setTitle('🎟️ Cerberus Tickets')
-      .setDescription((slug==='default'?'':'**Desk: '+slug+'**\n\n')+'Need a hand? Choose a topic below and tell us what happened. Only you, the support team and any guests staff add can see your ticket. Server administrators can also see it.\n\nNever share passwords, tokens or payment-card details. Staff can retain a transcript if they have enabled logging.')],
+    embeds:[new EmbedBuilder().setColor(theme.desk).setTitle('🎟️ Cerberus Tickets')
+      .setDescription((slug==='default'?'':'**Desk: '+slug+'**\n\n')+'Need a hand? Choose a topic below and tell us what happened. Only you, the support team and any guests staff add can see your ticket. Server administrators can also see it.\n\nNever share passwords, tokens or payment-card details. Staff can retain a transcript if they have enabled logging.').setFooter({text:'Cerberus Tickets · Support desk'})],
     components:[new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('ct:open').setPlaceholder('Choose a support topic').addOptions(Object.entries(types).map(([value,label])=>({value,label}))))],
     ...opts,
   };
@@ -130,14 +131,14 @@ async function showPanels(i,store) {
   return i.editReply({...fail('**Configured ticket panels**\n'+rows.join('\n')),flags:MessageFlags.SuppressEmbeds});
 }
 function showHelp(i) {
-  const guide=new EmbedBuilder().setColor(theme).setTitle('🎟️ Cerberus Tickets · Quick guide').setURL(website)
+  const guide=new EmbedBuilder().setColor(theme.guide).setTitle('🎟️ Cerberus Tickets · Quick guide').setURL(website)
     .setDescription('To open a ticket, choose a topic on your server’s support panel and describe the issue. Members can open one ticket per server. This help is only visible to you.')
     .addFields(
       {name:'Members',value:'`/help` or `/ticket help` · This guide\n`/ticket faq` · Optional public FAQ\n`/ticket status` · Check priority and assignment\n`/ticket close` · Preview and confirm permanent closure'},
       {name:'Support team',value:'`/ticket queue` · See tickets you can access\n`/ticket claim` / `/ticket release` · Take or release an assignment\n`/ticket priority` / `/ticket transfer` · Triage or hand off\n`/ticket add` / `/ticket remove` · Manage guests\n`/ticket resolve` · Ask the opener to accept closure\n`/ticket export` · Save a snapshot to private logs'},
       {name:'Administrators',value:'`/ticket setup` · Post or replace a panel\n`/ticket panels` · List configured panels\n`/ticket check` · Check the default panel or choose a named panel\n`/ticket dashboard` · Pair if the host has enabled it'},
       {name:'Privacy',value:'Only the opener, staff, invited guests and server admins can see the ticket. New guests can see earlier messages. Never post passwords, tokens or payment details.'},
-    );
+    ).setFooter({text:'Cerberus Tickets · Quick guide'});
   return i.editReply({embeds:[guide],components:[new ActionRowBuilder().addComponents(
     new ButtonBuilder().setLabel('Cerberus Tickets website').setStyle(ButtonStyle.Link).setURL(website)
   )],...opts});
@@ -163,7 +164,7 @@ async function showFaq(i,origin,lookup=lookupFaq) {
   let result;
   try { result=await lookup(topic,origin); } catch { result=null; }
   if (!result) return i.editReply(fail('The public FAQ is temporarily unavailable. Run /ticket help or contact your support team.'));
-  const embed=new EmbedBuilder().setColor(theme).setTitle(FAQ_TOPICS[topic].label)
+  const embed=new EmbedBuilder().setColor(theme.faq).setTitle(FAQ_TOPICS[topic].label)
     .setDescription(result.answer).setFooter({text:'Veyra Public Support · Public FAQ only'});
   if (result.sources.length) embed.addFields({name:'Sources',value:result.sources.map((url,i)=>'[Source '+(i+1)+']('+url+')').join(' · ')});
   return i.editReply({embeds:[embed],...opts});
@@ -262,7 +263,7 @@ async function open(i,store,kind,panelId,cooldowns) {
   });
   ticket.channel=channel.id;
   try {
-    await channel.send({embeds:[new EmbedBuilder().setColor(theme).setTitle('🎟️ Ticket #'+number+' · '+types[kind])
+    await channel.send({embeds:[new EmbedBuilder().setColor(theme.ticket).setTitle('🎟️ Ticket #'+number+' · '+types[kind])
       .setDescription('Opened by <@'+owner+'>\n\n'+i.fields.getTextInputValue('summary'))
       .setFooter({text:'Cerberus Tickets · Keep sensitive details out of your ticket'})],
       components:[controls],...opts});
