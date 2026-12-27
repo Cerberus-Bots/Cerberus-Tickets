@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {ChannelType,Collection,PermissionsBitField}=require('discord.js');
+const {ButtonStyle,ChannelType,Collection,PermissionsBitField}=require('discord.js');
 const {cmd,showCheck,showHelp}=require('../index');
 const P=PermissionsBitField.Flags;
 const bits=(...v)=>new PermissionsBitField(v);
@@ -40,6 +40,13 @@ test('registered help covers every registered ticket subcommand',async()=>{
   const document=guide.fields.map(x=>x.value).join('\n');
   for(const {name} of cmd.toJSON().options)assert.ok(document.includes('`/ticket '+name+'`'),name);
   assert.match(guide.description,/one ticket/);
+  assert.equal(guide.url,'https://cerberus-tickets.pages.dev/');
+  const button=replies[0].components[0].toJSON().components[0];
+  assert.equal(button.style,ButtonStyle.Link);
+  assert.equal(button.url,guide.url);
+  assert.equal(button.label,'Cerberus Tickets website');
+  assert.equal(button.custom_id,undefined);
+
   assert.deepEqual(replies[0].allowedMentions,{parse:[]});
 });
 test('diagnostics do not touch Discord for non-admins',async()=>{
