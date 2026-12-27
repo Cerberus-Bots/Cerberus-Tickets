@@ -1,8 +1,8 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {ButtonStyle,ChannelType,Collection,PermissionsBitField}=require('discord.js');
-const {cmd,showCheck,showHelp}=require('../index');
+const {ActivityType,ButtonStyle,ChannelType,Collection,MessageFlags,PermissionsBitField}=require('discord.js');
+const {cmd,helpCmd,registerCommands,routeHelp,showCheck,showHelp}=require('../index');
 const P=PermissionsBitField.Flags;
 const bits=(...v)=>new PermissionsBitField(v);
 const err=code=>Object.assign(Error('Discord response'),{code});
@@ -79,4 +79,48 @@ test('diagnostics report bot permissions and avoid fetching messages it cannot r
   assert.match(f.replies[0].content,/missing server permissions/);
   assert.match(f.replies[0].content,/cannot view, post embeds or read history/);
   assert.ok(!f.calls.some(([type])=>type==='message'));
+});
+
+
+test('ready registration advertises exact website and both commands in the existing scope',async()=>{
+  for(const guildId of [undefined,'guild']){
+    const calls=[];
+    const set=async(commands)=>calls.push(['set',commands.map(c=>c.toJSON())]);
+    const c={
+      user:{setActivity:activity=>calls.push(['activity',activity])},
+      guilds:{fetch:async id=>{calls.push(['fetch',id]);return {commands:{set}};}},
+      application:{commands:{set}}
+    };
+    await registerCommands(c,guildId);
+    assert.deepEqual(calls[0],['activity',{name:'/help | https://cerberus-tickets.pages.dev/',type:ActivityType.Watching}]);
+    assert.deepEqual(calls.map(c=>c[0]),guildId?['activity','fetch','set']:['activity','set']);
+    if(guildId) assert.deepEqual(calls[1],['fetch','guild']);
+    assert.deepEqual(calls.at(-1)[1],[cmd.toJSON(),helpCmd.toJSON()]);
+    assert.equal(helpCmd.toJSON().name,'help');
+    assert.equal(helpCmd.toJSON().dm_permission,false);
+  }
+});
+test('top-level and ticket help share the same ephemeral guide; DMs and unrelated commands are ignored',async()=>{
+  const payloads=[];
+  for(const [commandName,subcommand] of [['help',null],['ticket','help']]){
+    const calls=[];
+    const i={isChatInputCommand:()=>true,inCachedGuild:()=>true,commandName,
+      options:{getSubcommand:()=>{assert.equal(commandName,'ticket');return subcommand;}},
+      deferReply:async payload=>calls.push(['defer',payload]),
+      editReply:async payload=>calls.push(['reply',payload]),
+      get guild(){assert.fail('No private guild data');},get user(){assert.fail('No private user data');}};
+    assert.equal(await routeHelp(i),true);
+    assert.deepEqual(calls.map(c=>c[0]),['defer','reply']);
+    assert.equal(calls[0][1].flags,MessageFlags.Ephemeral);
+    assert.deepEqual(calls[1][1].allowedMentions,{parse:[]});
+    payloads.push({embed:calls[1][1].embeds[0].toJSON(),components:calls[1][1].components[0].toJSON()});
+  }
+  assert.deepEqual(payloads[0],payloads[1]);
+  assert.match(payloads[0].embed.fields[0].value,/`\/help`/);
+  for(const i of [
+    {isChatInputCommand:()=>true,inCachedGuild:()=>false,commandName:'help'},
+    {isChatInputCommand:()=>true,inCachedGuild:()=>true,commandName:'ticket',options:{getSubcommand:()=>'faq'}},
+    {isChatInputCommand:()=>true,inCachedGuild:()=>true,commandName:'other'},
+    {isChatInputCommand:()=>false,inCachedGuild:()=>true,commandName:'help'}
+  ])assert.equal(await routeHelp(i),false);
 });

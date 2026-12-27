@@ -1,7 +1,7 @@
 'use strict';
 require('dotenv').config();
 const {
-  Client, GatewayIntentBits, Events, PermissionsBitField, OverwriteType, ChannelType,
+  Client, GatewayIntentBits, Events, ActivityType, PermissionsBitField, OverwriteType, ChannelType,
   SlashCommandBuilder, ButtonBuilder, ButtonStyle, ActionRowBuilder, StringSelectMenuBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, MessageFlags,
 } = require('discord.js');
@@ -65,6 +65,7 @@ const cmd = new SlashCommandBuilder().setName('ticket').setDescription('Cerberus
   .addSubcommand(s=>s.setName('resolve').setDescription('Ask the ticket opener if this issue can be closed (staff)')
     .addStringOption(o=>o.setName('reason').setDescription('Reason shown in the private ticket').setRequired(true).setMaxLength(400)))
   .addSubcommand(s=>s.setName('close').setDescription('Preview and confirm closure'));
+const helpCmd = new SlashCommandBuilder().setName('help').setDescription('Read the private ticket command and workflow guide').setDMPermission(false);
 function panel(slug='default') {
   return {
     embeds:[new EmbedBuilder().setColor(theme).setTitle('🎟️ Cerberus Tickets')
@@ -132,7 +133,7 @@ function showHelp(i) {
   const guide=new EmbedBuilder().setColor(theme).setTitle('🎟️ Cerberus Tickets · Quick guide').setURL(website)
     .setDescription('To open a ticket, choose a topic on your server’s support panel and describe the issue. Members can open one ticket per server. This help is only visible to you.')
     .addFields(
-      {name:'Members',value:'`/ticket help` · This guide\n`/ticket faq` · Optional public FAQ\n`/ticket status` · Check priority and assignment\n`/ticket close` · Preview and confirm permanent closure'},
+      {name:'Members',value:'`/help` or `/ticket help` · This guide\n`/ticket faq` · Optional public FAQ\n`/ticket status` · Check priority and assignment\n`/ticket close` · Preview and confirm permanent closure'},
       {name:'Support team',value:'`/ticket queue` · See tickets you can access\n`/ticket claim` / `/ticket release` · Take or release an assignment\n`/ticket priority` / `/ticket transfer` · Triage or hand off\n`/ticket add` / `/ticket remove` · Manage guests\n`/ticket resolve` · Ask the opener to accept closure\n`/ticket export` · Save a snapshot to private logs'},
       {name:'Administrators',value:'`/ticket setup` · Post or replace a panel\n`/ticket panels` · List configured panels\n`/ticket check` · Check the default panel or choose a named panel\n`/ticket dashboard` · Pair if the host has enabled it'},
       {name:'Privacy',value:'Only the opener, staff, invited guests and server admins can see the ticket. New guests can see earlier messages. Never post passwords, tokens or payment details.'},
@@ -140,6 +141,19 @@ function showHelp(i) {
   return i.editReply({embeds:[guide],components:[new ActionRowBuilder().addComponents(
     new ButtonBuilder().setLabel('Cerberus Tickets website').setStyle(ButtonStyle.Link).setURL(website)
   )],...opts});
+}
+// The top-level alias and original subcommand share a single private path.
+async function routeHelp(i) {
+  if (!i.isChatInputCommand() || !i.inCachedGuild()) return false;
+  if (i.commandName!=='help' && (i.commandName!=='ticket' || i.options.getSubcommand()!=='help')) return false;
+  await i.deferReply(privateReply);
+  await showHelp(i);
+  return true;
+}
+async function registerCommands(c,guildId) {
+  c.user.setActivity({name:'/help | '+website,type:ActivityType.Watching});
+  if(guildId) await (await c.guilds.fetch(guildId)).commands.set([cmd,helpCmd]);
+  else await c.application.commands.set([cmd,helpCmd]);
 }
 // The FAQ uses no ticket or member data and does not change the server.
 async function showFaq(i,origin,lookup=lookupFaq) {
@@ -483,13 +497,12 @@ function main() {
   client.once(Events.ClientReady, async c=>{
     try {
       // This application is dedicated to this bot and owns these command sets.
-      if(guildId) await (await c.guilds.fetch(guildId)).commands.set([cmd]);
-      else await c.application.commands.set([cmd]);
+      await registerCommands(c,guildId);
       if(dashboard){
         dashboard.server.on('error',e=>console.error('[Cerberus Tickets] Dashboard listener error:',e.code||e.name));
         dashboard.start();
       }
-      console.log('[Cerberus Tickets] Ready as '+c.user.tag+' (v'+version+')'+'; /ticket registered '+(guildId?'in the configured server.':'globally.'));
+      console.log('[Cerberus Tickets] Ready as '+c.user.tag+' (v'+version+')'+'; /ticket and /help registered '+(guildId?'in the configured server.':'globally.'));
     } catch(e) {
       console.error('[Cerberus Tickets] Command registration failed:',e.code||e.name);
       process.exitCode=1;
@@ -498,13 +511,14 @@ function main() {
   });
   client.on(Events.InteractionCreate,async i=>{
     const command=i.isChatInputCommand()&&i.commandName==='ticket';
+    const helpAlias=i.isChatInputCommand()&&i.commandName==='help';
     const component=(i.isStringSelectMenu()||i.isButton()||i.isModalSubmit())&&i.customId.startsWith('ct:');
-    if (!i.inCachedGuild() || (!command&&!component)) return;
+    if (!i.inCachedGuild() || (!command&&!component&&!helpAlias)) return;
     try {
       if(i.isStringSelectMenu() && i.customId==='ct:open') return await showOpen(i,store);
+      if((command||helpAlias)&&await routeHelp(i))return;
       if(command&&await routeFaq(i,supportOrigin))return;
       await i.deferReply(privateReply);
-      if(command&&i.options.getSubcommand()==='help')return await showHelp(i);
       if(command&&i.options.getSubcommand()==='check')return await showCheck(i,store);
       await queue(i.guildId,async()=>{
         const [,key,arg,panelId]=(component?i.customId.split(':'):[]);
@@ -541,4 +555,4 @@ if(require.main===module) Promise.resolve().then(main).catch(e=>{
   console.error('[Cerberus Tickets] Startup failed:',e.code||e.message);
   process.exitCode=1;
 });
-module.exports={cmd,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter,priorities,priorityOf,showOpen,showPanels,showHelp,showCheck,showFaq,routeFaq};
+module.exports={cmd,helpCmd,registerCommands,routeHelp,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter,priorities,priorityOf,showOpen,showPanels,showHelp,showCheck,showFaq,routeFaq};
