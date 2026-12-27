@@ -16,6 +16,23 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install only registry packages
+        shell: bash
+        run: |
+          node <<'NODE'
+          const { packages } = require('./package-lock.json');
+          for (const [name, entry] of Object.entries(packages)) {
+            if (!name) continue;
+            if (!entry.resolved || !entry.resolved.startsWith('https://registry.npmjs.org/') || !entry.integrity) {
+              throw new Error(`Non-registry or unpinned package: ${name}`);
+            }
+          }
+          NODE
+          # Older npm releases do not recognize allow-remote. The lockfile
+          # guard still enforces registry-only resolutions on those releases.
+          case "$(npm config get allow-remote 2>/dev/null || true)" in
+            all|root|none) npm ci --allow-remote=none --ignore-scripts --no-audit --no-fund ;;
+            *) npm ci --ignore-scripts --no-audit --no-fund ;;
+          esac
       - run: npm run check
       - run: npm test
