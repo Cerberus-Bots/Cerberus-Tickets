@@ -18,6 +18,8 @@ test('command and public panel serialize with four topics',()=>{
   assert.equal(s.name,'ticket');
   assert.deepEqual(s.options.map(v=>v.name),['help','faq','check','setup','panels','queue','dashboard','status','claim','release','priority','transfer','add','remove','export','resolve','close']);
   assert.equal(panel().components[0].toJSON().components[0].options.length,4);
+  assert.equal(panel().embeds[0].toJSON().color,0x66e8c8);
+  assert.equal(panel().embeds[0].toJSON().footer.text,'Cerberus Tickets · Support desk');
   assert.deepEqual(panel().allowedMentions.parse,[]);
 });
 test('atomic store survives restart and rejects unreadable state',t=>{
@@ -74,7 +76,7 @@ test('opening creates a private channel, rejects a duplicate, and only owner/sta
   store.change(d=>{d.guilds.guild={staff:'staff',category:null,log:null,panel:'oldpanel',next:1};});
   let request, channel, removed=false;
   const guild={id:'guild',roles:{fetch:async()=>({id:'staff'})},channels:{
-    create:async o=>{request=o;channel={id:'ticketChannel',topic:o.topic,url:'https://discord.example/ticket',send:async()=>{},delete:async()=>{removed=true;}};return channel;},
+    create:async o=>{request=o;channel={id:'ticketChannel',topic:o.topic,url:'https://discord.example/ticket',send:async payload=>{assert.equal(payload.embeds[0].toJSON().color,0x9af5d7);},delete:async()=>{removed=true;}};return channel;},
     fetch:async()=>channel,
   }};
   const replies=[];

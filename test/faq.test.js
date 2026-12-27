@@ -78,6 +78,8 @@ test('FAQ Discord handler only hands the chosen public topic to transport',async
     assert.deepEqual(args,[topic,origin]);return {answer:'A vetted answer',sources:[allowed]};
   });
   assert.deepEqual(replies[1].allowedMentions,{parse:[]});
+  assert.equal(replies[1].embeds[0].toJSON().color,0x66e8c8);
+  assert.equal(replies[1].embeds[0].toJSON().footer.text,'Veyra Public Support · Public FAQ only');
   assert.match(replies[1].embeds[0].toJSON().fields[0].value,/#commands/);
 });
 

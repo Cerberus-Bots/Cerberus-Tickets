@@ -41,6 +41,8 @@ test('registered help covers every registered ticket subcommand',async()=>{
   for(const {name} of cmd.toJSON().options)assert.ok(document.includes('`/ticket '+name+'`'),name);
   assert.match(guide.description,/one ticket/);
   assert.equal(guide.url,'https://cerberus-tickets.pages.dev/');
+  assert.equal(guide.color,0xf2cf87);
+  assert.equal(guide.footer.text,'Cerberus Tickets · Quick guide');
   const button=replies[0].components[0].toJSON().components[0];
   assert.equal(button.style,ButtonStyle.Link);
   assert.equal(button.url,guide.url);
