@@ -84,7 +84,7 @@ test('diagnostics report bot permissions and avoid fetching messages it cannot r
 });
 
 
-test('ready registration advertises exact website and both commands in the existing scope',async()=>{
+test('ready registration advertises bare website hostname and both commands in the existing scope',async()=>{
   for(const guildId of [undefined,'guild']){
     const calls=[];
     const set=async(commands)=>calls.push(['set',commands.map(c=>c.toJSON())]);
@@ -94,7 +94,7 @@ test('ready registration advertises exact website and both commands in the exist
       application:{commands:{set}}
     };
     await registerCommands(c,guildId);
-    assert.deepEqual(calls[0],['activity',{name:'/help | https://cerberus-tickets.pages.dev/',type:ActivityType.Watching}]);
+    assert.deepEqual(calls[0],['activity',{name:'/help | cerberus-tickets.pages.dev',type:ActivityType.Watching}]);
     assert.deepEqual(calls.map(c=>c[0]),guildId?['activity','fetch','set']:['activity','set']);
     if(guildId) assert.deepEqual(calls[1],['fetch','guild']);
     assert.deepEqual(calls.at(-1)[1],[cmd.toJSON(),helpCmd.toJSON()]);

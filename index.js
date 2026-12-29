@@ -152,7 +152,7 @@ async function routeHelp(i) {
   return true;
 }
 async function registerCommands(c,guildId) {
-  c.user.setActivity({name:'/help | '+website,type:ActivityType.Watching});
+  c.user.setActivity({name:'/help | '+new URL(website).hostname,type:ActivityType.Watching});
   if(guildId) await (await c.guilds.fetch(guildId)).commands.set([cmd,helpCmd]);
   else await c.application.commands.set([cmd,helpCmd]);
 }
