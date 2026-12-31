@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {ChannelType,PermissionsBitField,Collection,MessageFlags}=require('discord.js');
-const {showOpen,showPanels,setup,open,publishPanel}=require('../index');
+const {acceptsGuild,showOpen,showPanels,setup,open,publishPanel}=require('../index');
 const {showQueue}=require('../ticket-queue');
 const {validSlug,mayAddPanel,MAX_NAMED_PANELS}=require('../panels');
 const P=PermissionsBitField.Flags;
@@ -104,4 +104,24 @@ test('panel cap keeps the full admin list under the Discord limit',()=>{
   assert.equal(mayAddPanel({namedPanels},'slug0'),true);
   assert.equal(mayAddPanel({namedPanels},'default'),true);
   assert.ok((MAX_NAMED_PANELS+1)*145+30<2000);
+});
+
+test('one-guild configuration rejects cached interactions from every other guild without changing universal mode',()=>{
+  const inGuild=guildId=>({guildId,inCachedGuild:()=>true});
+  assert.equal(acceptsGuild(inGuild(n(1)),n(1)),true);
+  assert.equal(acceptsGuild(inGuild(n(2)),n(1)),false);
+  assert.equal(acceptsGuild(inGuild(n(2)),undefined),true);
+  assert.equal(acceptsGuild({inCachedGuild:()=>false},undefined),false);
+});
+test('Discord panel setup rejects active ticket channels and does not post or persist a panel',async()=>{
+  const f=make();
+  const member=f.interaction(61);
+  await open(member.i,f.store,'support',n(9),new Map());
+  const before=structuredClone(f.store.data);
+  await assert.rejects(setup(f.interaction(60,{admin:true,channel:80,panel:'unsafe'}).i,f.store),/not active ticket channels/);
+  await assert.rejects(setup(f.interaction(60,{admin:true,channel:10,log:80,panel:'unsafe'}).i,f.store),/not active ticket channels/);
+  assert.equal(f.sent.length,0);
+  assert.deepEqual(f.store.data,before);
+  await setup(f.interaction(60,{admin:true,channel:10,panel:'legitimate'}).i,f.store);
+  assert.equal(f.sent.length,1);
 });
