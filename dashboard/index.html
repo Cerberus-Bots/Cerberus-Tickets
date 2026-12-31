@@ -3,14 +3,13 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><meta name="robots" content="noindex,nofollow">
-<title>Cerberus Tickets / Staff dashboard</title>
+<title>Cerberus Tickets / Support operations</title>
 <link rel="stylesheet" href="/dashboard/style.css"><script src="/dashboard/app.js" defer></script>
 </head>
 <body>
-<header><a href="/dashboard" aria-label="Cerberus Tickets dashboard">CERBERUS<span> / TICKETS</span></a><button id="logout" type="button" hidden>Sign out</button></header>
+<header><a href="/dashboard" aria-label="Cerberus Tickets dashboard"><img class="mark" src="/dashboard/logo.png" alt=""> <span class="brand">CERBERUS <b>TICKETS</b><small>SUPPORT OPERATIONS · 2.0 BETA</small></span></a><button id="logout" type="button" hidden>Sign out</button></header>
 <main>
-  <p class="eyebrow">◆ PRIVATE WORKSPACE</p>
-  <h1 id="title">Staff dashboard</h1>
+  <div class="hero"><div><p class="eyebrow">PRIVATE WORKSPACE</p><h1 id="title">Support operations</h1><p class="intro">A calmer way to run your Discord support desk.</p></div><span class="pill" id="secure">● Secure pairing</span></div>
   <p id="notice" role="status" aria-live="polite"></p>
   <section id="signin" class="card" aria-labelledby="sign-title">
     <h2 id="sign-title">Pair from Discord</h2>
@@ -18,28 +17,57 @@
     <button id="pair" hidden type="button">Open dashboard</button>
   </section>
   <div id="workspace" hidden>
-    <p class="intro">Ticket activity and panel settings for this Discord server. The dashboard does not read ticket messages.</p>
-    <div class="stats"><div><small>OPEN TICKETS</small><strong id="open-count">—</strong></div><div><small>CLAIMED</small><strong id="claimed-count">—</strong></div></div>
-    <div class="grid">
-      <section class="card" aria-labelledby="panel-title">
-        <h2 id="panel-title">Default ticket panel</h2><p>Publish a replacement for the default panel. Named panels are configured in Discord with /ticket setup and keep working. Open tickets keep their current settings.</p>
-        <form id="settings">
-          <label>Support role<select id="staff" name="staff" required></select></label>
-          <label>Panel channel<select id="channel" name="channel" required></select></label>
-          <label>Ticket category<select id="category" name="category"></select></label>
-          <label>Private transcript channel<select id="log" name="log"></select></label>
-          <p class="hint">Optional: deny <code>View Channel</code> to @everyone in the transcript channel and grant it only to the support role and this bot.</p>
-          <button id="publish" type="submit">Publish panel</button>
-          <a id="panel-link" hidden target="_blank" rel="noopener noreferrer">View new panel ↗</a>
-        </form>
+    <nav aria-label="Dashboard sections" class="tabs"><button type="button" data-view="overview" aria-pressed="true">Overview &amp; queue</button><button type="button" data-view="panels" aria-pressed="false">Panel builder</button><button type="button" data-view="analytics" aria-pressed="false">Staff analytics</button><button id="refresh" type="button">Refresh</button></nav>
+    <section id="overview" class="view">
+      <div class="stats">
+        <article><small>OPEN TICKETS</small><strong id="open-count">—</strong><span>Active requests</span></article>
+        <article><small>ASSIGNED</small><strong id="claimed-count">—</strong><span>Claimed by staff</span></article>
+        <article><small>URGENT</small><strong id="urgent-count">—</strong><span>Needs attention</span></article>
+        <article><small>ARCHIVED</small><strong id="archived-count">—</strong><span>Restorable channels</span></article>
+      </div>
+      <section class="card">
+        <div class="section-title"><div><p class="eyebrow">LIVE QUEUE</p><h2>Ticket explorer</h2></div><span class="pill">Metadata only</span></div>
+        <div class="filters"><label>Search<input type="search" id="search" placeholder="Ticket #, topic or panel"></label><label>Status<select id="status"><option value="">All statuses</option><option value="open">Open</option><option value="claimed">Assigned</option><option value="unclaimed">Unassigned</option><option value="archived">Archived</option></select></label><label>Priority<select id="priority-filter"><option value="">All priorities</option><option>urgent</option><option>high</option><option>normal</option><option>low</option></select></label></div>
+        <p id="list-caption" role="status">Latest 100 tickets.</p>
+        <div class="table-scroll"><table><thead><tr><th scope="col">Ticket</th><th scope="col">Topic / panel</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Opened</th><th scope="col">Actions</th></tr></thead><tbody id="tickets"></tbody></table></div>
+        <p class="hint">Archive or reopen directly here. For other actions, open the private channel in Discord. Archived tickets retain their history; use <code>/ticket reopen</code> to restore access. The dashboard never reads messages.</p>
       </section>
-      <section class="card" aria-labelledby="open-title">
-        <div class="section-title"><h2 id="open-title">Open tickets</h2><button id="refresh" type="button">Refresh</button></div>
-        <p id="list-caption">Latest 100 tickets.</p>
-        <div class="table-scroll"><table><thead><tr><th scope="col">Ticket</th><th scope="col">Topic</th><th scope="col">Status</th><th scope="col">Opened</th></tr></thead><tbody id="tickets"></tbody></table></div>
-      </section>
-    </div>
+    </section>
+    <section id="panels" class="view" hidden>
+      <div class="grid">
+        <section class="card">
+          <p class="eyebrow">CONFIGURATION</p><h2>Panel builder</h2><p>Create separate desks for support, billing, appeals or your own workflows. Publishing replaces only the chosen desk's menu.</p>
+          <label>Load existing panel<select id="pick-panel"></select></label>
+          <form id="settings">
+            <label>Panel slug<input id="slug" name="slug" pattern="[a-z0-9](?:[a-z0-9\-]{0,22}[a-z0-9])?" maxlength="24" required value="default"></label>
+            <label>Panel title<input id="panel-title" maxlength="100" required value="Cerberus Tickets"></label>
+            <label>Welcome text<textarea id="intro" maxlength="500" rows="3" placeholder="Tell members how your support desk works."></textarea></label>
+            <div class="fields"><label>Support role<select id="staff" name="staff" required></select></label><label>Required member role<select id="required-role"></select></label><label>Panel channel<select id="channel" name="channel" required></select></label><label>Ticket category<select id="category" name="category"></select></label><label>Private transcript channel<select id="log" name="log"></select></label><label>Display<select id="mode"><option value="menu">Select menu (1–10)</option><option value="buttons">Buttons (1–5)</option></select></label></div>
+            <label>Topics (one per line)<textarea id="topics" rows="4" maxlength="459" required></textarea></label>
+            <label>Extra opening questions (up to four, one per line)<textarea id="questions" rows="4" maxlength="183" placeholder="What have you tried?"></textarea></label>
+            <div class="fields"><label>Open tickets per member at this desk<input id="limit" type="number" min="1" max="5" value="1" required></label><label>Cooldown (seconds)<input id="cooldown" type="number" min="10" max="600" value="30" required></label><label>Initial priority<select id="priority"><option>normal</option><option>low</option><option>high</option><option>urgent</option></select></label></div>
+            <div class="fields"><label>Staff claim limit per desk (0 = unlimited)<input id="claim-limit" type="number" min="0" max="50" value="0" required></label><label>Opens at (UTC hour 0–23)<input id="opens" type="number" min="0" max="23" value="0" required></label><label>Closes at (UTC hour 0–23)<input id="closes" type="number" min="0" max="23" value="0" required></label></div>
+            <p class="hint">Matching hours mean 24/7. Overnight hours are supported.</p>
+            <label>Saved staff replies (up to five, one per line)<textarea id="snippets" rows="5" maxlength="1254" placeholder="Thanks for reaching out! Could you share the error message?"></textarea></label>
+            <p class="hint">Logs must explicitly deny @everyone visibility and allow only the support role and bot. Administrators retain server access. A global cap of five active tickets per member applies. Existing ticket permissions and answers are unchanged.</p>
+            <button id="publish" type="submit">Publish panel</button>
+            <a id="panel-link" hidden target="_blank" rel="noopener noreferrer">View new panel ↗</a>
+          </form>
+        </section>
+        <aside class="card preview">
+          <p class="eyebrow">LIVE PREVIEW</p><h2>Member experience</h2><p>Preview of your panel before publishing.</p>
+          <div class="discord-preview"><small>CERBERUS TICKETS</small><h3 id="preview-title">Cerberus Tickets</h3><p id="preview-intro">Need a hand? Choose a topic below.</p><div id="preview-topics" class="preview-topics"></div><p class="hint">Private support. Never share passwords, tokens or payment-card details.</p></div>
+          <h3>Intake form</h3><ol id="preview-questions"></ol>
+        </aside>
+      </div>
+    </section>
+    <section id="analytics" class="view" hidden>
+      <div class="stats"><article><small>RESOLVED</small><strong id="resolved">—</strong><span>Retained records</span></article><article><small>LAST 7 DAYS</small><strong id="weekly">—</strong><span>Resolved tickets</span></article><article><small>LAST 30 DAYS</small><strong id="monthly">—</strong><span>Resolved tickets</span></article><article><small>SUPPORT RATING</small><strong id="rating">—</strong><span id="rating-caption">No ratings yet</span></article></div>
+      <section class="card"><div class="section-title"><div><p class="eyebrow">TEAM PERFORMANCE</p><h2>Staff activity</h2></div></div><p>Ratings are optional, private, and submitted by ticket openers. Claim time is measured from creation to first claim, not first message. Statistics cover the latest 1,000 retained resolutions per server, starting with v2.</p>
+      <div class="table-scroll"><table><thead><tr><th scope="col">Staff member</th><th scope="col">Assigned</th><th scope="col">Resolved</th><th scope="col">Avg. claim time</th><th scope="col">Rating</th></tr></thead><tbody id="staff-rows"></tbody></table></div></section>
+    </section>
   </div>
+<dialog id="ticket-dialog" aria-labelledby="dialog-title"><form id="ticket-action"><p class="eyebrow">TICKET ACTION</p><h2 id="dialog-title">Manage ticket</h2><p id="dialog-detail"></p><label id="reason-label">Resolution reason<textarea id="reason" maxlength="400" rows="3"></textarea></label><div class="dialog-actions"><button type="button" id="cancel-action">Cancel</button><button type="submit" id="confirm-action">Confirm</button></div></form></dialog>
 </main>
 </body>
 </html>
