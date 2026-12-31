@@ -229,7 +229,7 @@ test('Discord adapter reads only bound metadata and publishes using the existing
   assert.ok(!JSON.stringify(info).includes('never show'));
   assert.ok(!JSON.stringify(info).includes('private test ticket'));
   await assert.rejects(adapter.publish(scope,{guildId:A,userId:U},{staff:STAFF,channel:OTHER,category:null,log:null},()=>{}),/not active ticket channels/);
-  await assert.rejects(publishPanel(guild,store,{staff,channel:ch,category:null,log:ticketChannel}),/staff-only/);
+  await assert.rejects(publishPanel(guild,store,{staff,channel:ch,category:null,log:ticketChannel}),/not active ticket channels/);
   let guardChecks=0;
   await assert.rejects(adapter.publish(scope,{guildId:A,userId:U},{staff:STAFF,channel:CHANNEL,category:null,log:null},()=>{
     if(++guardChecks===2)throw Object.assign(Error('Session expired'),{status:401});
