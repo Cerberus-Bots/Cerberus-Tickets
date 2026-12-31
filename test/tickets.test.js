@@ -16,7 +16,7 @@ function mkStore(t) {
 test('command and public panel serialize with four topics',()=>{
   const s=cmd.toJSON();
   assert.equal(s.name,'ticket');
-  assert.deepEqual(s.options.map(v=>v.name),['help','faq','check','setup','panels','queue','dashboard','status','claim','release','priority','transfer','add','remove','export','resolve','close']);
+  assert.deepEqual(s.options.map(v=>v.name),['help','faq','check','setup','panels','queue','dashboard','status','claim','release','priority','transfer','add','remove','export','resolve','close','archive','reopen','html','rate','staffstats','tag','rename']);
   assert.equal(panel().components[0].toJSON().components[0].options.length,4);
   assert.equal(panel().embeds[0].toJSON().color,0x66e8c8);
   assert.equal(panel().embeds[0].toJSON().footer.text,'Cerberus Tickets · Support desk');

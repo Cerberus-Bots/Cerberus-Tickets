@@ -1,6 +1,7 @@
 'use strict';
 
 const { ChannelType, PermissionsBitField } = require('discord.js');
+const {archived}=require('./advanced');
 const {panelEntries}=require('./panels');
 const priorities = Object.freeze({urgent:0, high:1, normal:2, low:3});
 const normalize = value => Object.hasOwn(priorities,value) ? value : 'normal';
@@ -10,7 +11,7 @@ const flag = PermissionsBitField.Flags.ViewChannel;
 
 function summarize(tickets, guildId, canView) {
   const rows = Object.values(tickets)
-    .filter(t => t && t.guild === guildId && id.test(t.channel) && canView(t.channel))
+    .filter(t => t && t.guild === guildId && !archived(t) && id.test(t.channel) && canView(t.channel))
     .map(t => ({channel:t.channel, priority:normalize(t.priority), claimed:Boolean(t.claim),
       opened:Number.isSafeInteger(t.createdAt) && t.createdAt>=0 && t.createdAt<=8_640_000_000_000_000 ? t.createdAt : null}))
     .sort((a,b) => priorities[a.priority]-priorities[b.priority]

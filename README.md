@@ -8,15 +8,27 @@
 
 This README is the public installation and command guide. Visit the [Cerberus Tickets website](https://cerberus-tickets.pages.dev/) for product information; the private admin dashboard is separate and off by default.
 
+## Cerberus Tickets 2.0 beta
+
+Version 2 is an original expansion of the existing multi-server bot. The staff dashboard introduces a searchable queue, named panel editor with live preview, private archive and reopen actions, and staff reporting. Ticket panels support custom topics, buttons or menus, intake questions, role requirements, opening hours (UTC), durable creation cooldowns, desk limits, priority defaults, and saved staff replies.
+
+This release candidate is not a live deployment. The dashboard uses existing Discord administrator pairing rather than a separate password/OAuth account. Payments, automatic inactivity-based deletion, and direct transcript downloads from the web are intentionally not included.
+
 ## What it does
 
 - **Route support:** use different ticket panels for support, appeals, or billing, each with its own team, category, and optional logs.
 - **Keep work moving:** claim or transfer tickets, set priority, or see your private queue with urgent tickets first.
 - **Close with a clear decision:** let the opener accept a staff resolution request or keep the ticket open. Nothing auto-deletes when the request expires.
 - **Keep records private:** export a snapshot while a ticket is open, or save a transcript before deleting it. Both go only to the panel’s configured private log channel.
-- **Optional admin dashboard:** view open-ticket metadata and post the default panel over a verified HTTPS connection. Ticket messages and transcripts are never served by the dashboard.
+- **Optional admin dashboard:** search ticket metadata, manage named panels, archive or reopen channels, and review retained staff analytics over a verified HTTPS connection. Ticket messages and transcripts are never served by the dashboard.
 
 Cerberus Tickets runs separately from Cerberus Music. No Lavalink, Spotify, or database server is required.
+
+## Upgrading safely
+
+Back up the persistent `TICKET_STATE_FILE` and existing application files before testing the beta. The v1 state schema remains readable; optional v2 metadata is added on demand. Keep the same state path, token and server configuration. Use a separate development application/server first, verify member permissions, and run `npm ci`, `npm run check`, and `npm test`. Do not blindly downgrade a v2 state with archived channels: reconcile Discord channel access and restore a consistent backed-up state. Never run two bot instances against the same JSON file.
+
+No new dependency or separate database is required. The host still needs a private persistent disk, and the dashboard needs verified HTTPS or explicit loopback development.
 
 ## Quick start
 
@@ -59,13 +71,13 @@ The command above creates the default panel. To keep support and appeals separat
 /ticket setup panel:appeals staff:@Moderators channel:#appeals category:Appeals logs:#appeal-logs
 ```
 
-Use `/ticket panels` to find active panels. There can be up to 12 named panels plus the default. Use 1–24 lowercase letters, numbers, and hyphens in a panel name; start and end with a letter or number. Reposting the same panel replaces only its old message as the way to open new tickets. Existing ticket channels and their staff assignments are unchanged. Members may have **one open ticket per server** across all panels.
+Use `/ticket panels` to find active panels. There can be up to 12 named panels plus the default. Use 1–24 lowercase letters, numbers, and hyphens in a panel name; start and end with a letter or number. Reposting the same panel replaces only its old message as the way to open new tickets. Existing ticket channels and their staff assignments are unchanged. Legacy panels retain **one open ticket per server**. Configured panels may allow one to five active tickets per member at their desk, with an overall cap of five per server. Archived tickets do not use an open slot.
 
 ## How a ticket works
 
-1. A member picks a topic on a panel and submits a description. The bot makes a private channel; there is one open ticket per member per server.
+1. A member picks a topic on a panel and submits a description. The bot makes a private channel; the panel’s limits, role requirements, and working hours are enforced again when the form is submitted.
 2. Staff use the private queue to claim, prioritize or transfer tickets. Guests are optional and can see prior messages if added.
-3. Staff can request resolution and wait for the opener to decide, or an eligible user can preview and confirm immediate closure. If private logs are configured, archiving must succeed before deletion.
+3. Staff can archive the channel without deleting it and reopen it later, or request resolution and wait for the opener to decide, or an eligible user can preview and confirm immediate closure. If private logs are configured, archiving must succeed before deletion.
 4. Admins can run `/ticket check` for the default panel or `/ticket check panel:appeals` for a named panel. It reports the current setup without changing it or reading ticket conversations.
 
 ## Commands
@@ -85,7 +97,15 @@ Use `/ticket panels` to find active panels. There can be up to 12 named panels p
 | `/ticket export` | Staff | Save a transcript snapshot to private logs without closing the ticket. |
 | `/ticket resolve reason:…` | Staff | Ask the opener to close the ticket or keep it open. |
 | `/ticket close` | Opener or staff | Preview immediate, permanent closure. The same person must confirm within two minutes. |
+| `/ticket archive reason:…`, `/ticket reopen` | Staff | Hide the ticket from its opener/guests, or restore their access. Administrators retain access. |
+| `/ticket html` | Staff | Export an escaped HTML snapshot to the configured private logs. |
+| `/ticket tag slot:1` | Staff | Send a saved reply configured for the ticket's panel. |
+| `/ticket rename name:account-help` | Staff | Add a descriptive channel name without altering ticket identity. |
+| `/ticket rate number:7 stars:4` | Original opener | Rate a recent resolution once, within 7 days. |
+| `/ticket staffstats` | Administrator | View retained support activity and feedback. |
 | `/ticket dashboard` | Administrator | Get a short-lived one-time link if the optional web dashboard is configured. |
+
+Archive and reopen update channel overwrites in a single Discord request. Unexpected overwrites are refused. If the process stops during a permission update, staff must retry that same action; other ticket mutations are blocked until it succeeds. Reopening respects current ticket limits.
 
 A resolution request remains valid for 24 hours. Only the original opener can choose **Close ticket** or **Keep open**. If they do not answer, it expires without closing anything.
 
@@ -104,7 +124,10 @@ The opt-in FAQ integration uses the shared npm client from [Veyra Public Support
 
 ## Optional web dashboard
 
-The web dashboard is **off by default**. This public guide is not the dashboard. Once enabled, the dashboard can show open/claimed totals and the latest 100 open tickets for the paired server, and publish the **default** support panel. Create and manage additional named panels from Discord.
+The web dashboard is **off by default**. This public guide is not the dashboard. Once enabled, it has three sections:
+- Overview and queue: latest 100 open/archived ticket records, search/status/priority filters, Discord links, and confirmed archive/reopen actions.
+- Panel builder: create or load a named panel; preview topics and form questions before publishing. Reposting only replaces the selected panel, not existing ticket channels.
+- Staff analytics: assigned tickets, recent resolutions, optional star ratings and time to first claim. The newest 1,000 resolution records per server are retained; pre-v2 closures are not fabricated. Reopened tickets no longer count as resolved. The dashboard stores no transcript bodies and exposes no ticket opener IDs in its metadata response; administrator-only staff attribution is shown.
 
 1. Set `DASHBOARD_ORIGIN` to the exact verified HTTPS origin, without a path. For a private same-machine HTTPS reverse proxy, leave `DASHBOARD_BIND=127.0.0.1` and set `DASHBOARD_PORT` to the internal port. Preserve the browser’s Host and Origin and forward `/dashboard` and its child paths. Do not publicly expose the internal port.
 2. For native public TLS, set `DASHBOARD_BIND=0.0.0.0` with both `DASHBOARD_TLS_CERT` and `DASHBOARD_TLS_KEY`. Keep TLS files private. A hosting subdomain alone does not prove that traffic to the application is secure. Do not enable public HTTP or relax the Host/Origin checks.

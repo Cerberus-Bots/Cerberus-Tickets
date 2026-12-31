@@ -44,6 +44,7 @@ async function fixture(t){
       }
       return {guild:{name:guild.id},tickets:[{number:1,topic:'Appeal',claimed:false,openedAt:now}]};
     },
+    ticketAction:async(guild,binding,values,assertSession)=>{assertSession();commits.push({guild,binding,values});return {ok:true};},
     publish:async(guild,binding,values,assertSession)=>{
       if(waitingPublish){
         const gate=waitingPublish;
@@ -242,4 +243,34 @@ test('Discord adapter reads only bound metadata and publishes using the existing
   assert.equal(store.data.guilds[A].panel,'panel-new');
   assert.equal(store.data.guilds[A].channel,CHANNEL);
   assert.equal(store.data.tickets[OTHER].owner,'never show owner');
+});
+
+test('advanced publish validates named panel and settings, without accepting a foreign guild or unsafe values',async t=>{
+  const x=await fixture(t);
+  const p=await x.request('/api/pair',{method:'POST',body:{code:x.pair()}});
+  const cookie=p.headers['set-cookie'][0].split(';')[0],data=await x.request('/api/state',{cookie});
+  const csrf=data.body.csrf;
+  const body={staff:STAFF,channel:CHANNEL,slug:'billing',policy:{title:'Billing desk',topics:['Invoice support'],questions:['Order reference'],mode:'buttons',limit:2}};
+  const published=await x.request('/api/publish',{method:'POST',body,cookie,csrf});
+  assert.equal(published.status,200);assert.equal(x.commits[0].values.slug,'billing');
+  assert.equal(x.commits[0].values.policy.topics[0],'Invoice support');
+  for(const bad of [{...body,slug:'../private'},{...body,guildId:B},{...body,policy:{...body.policy,limit:999}},{...body,policy:{...body.policy,token:'not allowed'}}]){
+    assert.equal((await x.request('/api/publish',{method:'POST',body:bad,cookie,csrf})).status,400);
+  }
+  assert.equal(x.commits.length,1);
+});
+
+test('dashboard archive/reopen requests require same-origin CSRF, valid actions and the paired guild',async t=>{
+  const x=await fixture(t);
+  const p=await x.request('/api/pair',{method:'POST',body:{code:x.pair()}}),cookie=p.headers['set-cookie'][0].split(';')[0];
+  const state=await x.request('/api/state',{cookie}),csrf=state.body.csrf;
+  const body={channel:CHANNEL,action:'archive',reason:'Resolved'};
+  assert.equal((await x.request('/api/ticket-action',{method:'POST',body,cookie})).status,403);
+  for(const bad of [{...body,action:'delete'},{...body,guildId:B},{...body,reason:' '}]){
+    assert.equal((await x.request('/api/ticket-action',{method:'POST',body:bad,cookie,csrf})).status,400);
+  }
+  assert.equal((await x.request('/api/ticket-action',{method:'POST',body,cookie,csrf})).status,200);
+  assert.equal(x.commits.length,1);assert.equal(x.commits[0].binding.guildId,A);
+  x.revoke();
+  assert.equal((await x.request('/api/ticket-action',{method:'POST',body:{channel:CHANNEL,action:'reopen'},cookie,csrf})).status,403);
 });
