@@ -5,12 +5,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {randomBytes,timingSafeEqual}=require('node:crypto');
 const {snowflake}=require('./state');
+const {validSlug}=require('./panels');
+const {normalizePolicy}=require('./advanced');
 const storeFile=n=>fs.readFileSync(path.join(__dirname,'dashboard',n));
 const root='/dashboard';
 const PUBLIC_FILES={
   [root]:['index.html','text/html; charset=utf-8'],
   [root+'/app.js']:['app.js','text/javascript; charset=utf-8'],
   [root+'/style.css']:['style.css','text/css; charset=utf-8'],
+  [root+'/logo.png']:['../docs/cerberus-tickets-logo.png','image/png'],
 };
 const PAIR_TTL=3*60*1000, SESSION_TTL=20*60*1000;
 const random=()=>randomBytes(32).toString('base64url');
@@ -146,7 +149,7 @@ function createDashboard(settings,adapter,clock=Date.now) {
         res.setHeader('Set-Cookie',cookies('',0));
         return json(200,{ok:true});
       }
-      if(!(route===root+'/api/state'&&method==='GET')&&!(route===root+'/api/publish'&&method==='POST'))throw fault(404,'Page not found.');
+      if(!(route===root+'/api/state'&&method==='GET')&&!(route===root+'/api/publish'&&method==='POST')&&!(route===root+'/api/ticket-action'&&method==='POST'))throw fault(404,'Page not found.');
       limit(hits,'session:'+sid,40,60*1000,now);
       const guild=await live(binding);
       if(route.endsWith('/state')) {
@@ -157,13 +160,25 @@ function createDashboard(settings,adapter,clock=Date.now) {
         assertSession();
         return json(200,{...metadata,csrf:binding.csrf});
       }
+      if(route===root+'/api/ticket-action'){
+        limit(hits,'ticket-action:'+binding.guildId+':'+binding.userId,10,60*1000,now);
+        const body=await readJSON(req);assertSession();
+        if(!validID(body.channel)||!['archive','reopen'].includes(body.action)||Object.keys(body).some(k=>!['channel','action','reason'].includes(k))||
+          (body.action==='archive'&&(typeof body.reason!=='string'||!body.reason.trim()||body.reason.length>400))||
+          (body.action==='reopen'&&body.reason!=null))throw fault(400,'Invalid ticket action.');
+        if(typeof adapter.ticketAction!=='function')throw fault(404,'Ticket actions are not enabled.');
+        const result=await adapter.ticketAction(guild,binding,{channel:body.channel,action:body.action,reason:body.reason?.trim()||null},assertSession);
+        return json(200,result);
+      }
       limit(hits,'publish:'+binding.guildId+':'+binding.userId,5,60*1000,now);
       const body=await readJSON(req);
       // Reading a request body and waiting in the Discord queue can outlive
       // a session. Pass a guard to the adapter for the final mutation boundary.
       assertSession();
-      if(!validID(body.staff)||!validID(body.channel)||!(body.category==null||validID(body.category))||!(body.log==null||validID(body.log))||Object.keys(body).some(k=>!['staff','channel','category','log'].includes(k)))throw fault(400,'Choose valid roles and channels from the current server.');
-      const result=await adapter.publish(guild,binding,{staff:body.staff,channel:body.channel,category:body.category||null,log:body.log||null},assertSession);
+      if(!validID(body.staff)||!validID(body.channel)||!(body.category==null||validID(body.category))||!(body.log==null||validID(body.log))||Object.keys(body).some(k=>!['staff','channel','category','log','slug','policy'].includes(k)))throw fault(400,'Choose valid roles and channels from the current server.');
+      if(body.slug!==undefined&&!validSlug(body.slug))throw fault(400,'Invalid panel slug.');
+      const policy=body.policy===undefined?undefined:normalizePolicy(body.policy);
+      const result=await adapter.publish(guild,binding,{staff:body.staff,channel:body.channel,category:body.category||null,log:body.log||null,...(body.slug===undefined?{}:{slug:body.slug}),...(policy===undefined?{}:{policy})},assertSession);
       return json(200,result);
     }catch(err){
       if(res.headersSent){res.end();return;}
