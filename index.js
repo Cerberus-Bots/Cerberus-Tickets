@@ -76,6 +76,7 @@ function panel(slug='default') {
   };
 }
 const tag = t => 'CT:' + t.number + ':' + t.owner;
+const acceptsGuild = (i,lockedGuild) => i.inCachedGuild() && (!lockedGuild || i.guildId===lockedGuild);
 const isAdmin = i=>i.memberPermissions?.has(P.Administrator) === true;
 const isStaff = (i,t)=>isAdmin(i) || i.member.roles?.cache?.has(t.staff) || i.member.roles?.includes?.(t.staff);
 function safeLog(channel, guild, staff, bot) {
@@ -104,6 +105,7 @@ async function setup(i,store) {
 async function publishPanel(guild,store,{staff,channel,category,log,slug='default'}) {
   if(!validSlug(slug)) return failure('Panel names must be 1–24 lowercase letters, numbers or hyphens; start and end with a letter or number.');
   if(!mayAddPanel(store.data.guilds[guild.id],slug)) return failure('This server can have '+MAX_NAMED_PANELS+' named panels plus the default. Update an existing panel instead.');
+  if (store.data.tickets[channel?.id] || store.data.tickets[log?.id]) return failure('Choose existing panel and log channels that are not active ticket channels.');
   const bot=guild.members.me;
   if (!bot || !staff || channel?.type!==ChannelType.GuildText || (category && category.type!==ChannelType.GuildCategory)) return failure('Choose an existing staff role, text channel and optional category.');
   if (staff.id===guild.id || staff.managed) return failure('Choose a dedicated, non-managed support role, not @everyone.');
@@ -514,7 +516,7 @@ function main() {
     const command=i.isChatInputCommand()&&i.commandName==='ticket';
     const helpAlias=i.isChatInputCommand()&&i.commandName==='help';
     const component=(i.isStringSelectMenu()||i.isButton()||i.isModalSubmit())&&i.customId.startsWith('ct:');
-    if (!i.inCachedGuild() || (!command&&!component&&!helpAlias)) return;
+    if (!acceptsGuild(i,guildId) || (!command&&!component&&!helpAlias)) return;
     try {
       if(i.isStringSelectMenu() && i.customId==='ct:open') return await showOpen(i,store);
       if((command||helpAlias)&&await routeHelp(i))return;
@@ -556,4 +558,4 @@ if(require.main===module) Promise.resolve().then(main).catch(e=>{
   console.error('[Cerberus Tickets] Startup failed:',e.code||e.message);
   process.exitCode=1;
 });
-module.exports={cmd,helpCmd,registerCommands,routeHelp,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter,priorities,priorityOf,showOpen,showPanels,showHelp,showCheck,showFaq,routeFaq};
+module.exports={acceptsGuild,cmd,helpCmd,registerCommands,routeHelp,panel,safeLog,isStaff,fetchHistory,setup,open,action,publishPanel,discordDashboardAdapter,priorities,priorityOf,showOpen,showPanels,showHelp,showCheck,showFaq,routeFaq};
